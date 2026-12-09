@@ -315,7 +315,8 @@ export function renderMapView(container) {
   const profile = country.mapProfile || COUNTRIES.INTL.mapProfile;
   const center = getActiveCenter();
   const hasLeaflet = typeof window.L !== 'undefined';
-  const effectiveMode = state.mapMode === 'real' && hasLeaflet ? 'real' : 'tactical';
+  const isOnline = navigator.onLine !== false;
+  const effectiveMode = state.mapMode === 'real' && hasLeaflet && isOnline ? 'real' : 'tactical';
 
   const activeCity = state.customLocation?.city || profile.city;
   const activeCountryName = state.customLocation?.countryLabel || loc(country.name);
@@ -408,9 +409,14 @@ export function renderMapView(container) {
             <span class="badge badge--info" style="background:var(--bg-elevated);border:1px solid var(--border);padding:6px 10px;">
               ${country.flag} ${escapeHtml(activeCountryName)} • ${escapeHtml(activeCity)} (${escapeHtml(activeCoords)})
             </span>
-            <button id="btn-toggle-mapmode" class="btn btn--ghost btn--sm" style="background:var(--bg-elevated)" type="button" ${!hasLeaflet ? 'disabled' : ''}>
+            <button id="btn-toggle-mapmode" class="btn btn--ghost btn--sm" style="background:var(--bg-elevated)" type="button" ${!hasLeaflet || !isOnline ? 'disabled' : ''}>
               ${escapeHtml(effectiveMode === 'real' ? t('mapModeReal') : t('mapModeTactical'))}
             </button>
+            ${
+              !isOnline
+                ? `<span class="badge badge--warning" style="padding:6px 10px;">${escapeHtml(t('offlineModeBadge'))}</span>`
+                : ''
+            }
             <button id="btn-toggle-radar" class="btn btn--sm ${state.showRadarOverlay ? 'btn--primary' : 'btn--ghost'}" style="background:${state.showRadarOverlay ? '' : 'var(--bg-elevated)'}" type="button">
               ${escapeHtml(t('radarBtn'))}
             </button>

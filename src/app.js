@@ -308,3 +308,17 @@ subscribe(render);
 render();
 hydrateFromServerIfAvailable();
 syncActiveWeather();
+
+if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {
+    // Ignore registration error in restricted environments
+  });
+}
+
+window.addEventListener('offline', () => {
+  render();
+});
+window.addEventListener('online', () => {
+  render();
+  syncActiveWeather();
+});

@@ -256,6 +256,7 @@ export const TRANSLATIONS = {
     aiBriefBtn: '🤖 Generate AI Dispatch Briefing',
     aiNeedKeyToast: 'Enter a Gemini API key first to enable AI advice.',
     aiThinking: 'Analyzing winter emergency context...',
+    offlineModeBadge: '📡 Offline Mode',
   },
 
   fr: {
@@ -516,6 +517,7 @@ export const TRANSLATIONS = {
     aiBriefBtn: '🤖 Générer un briefing IA des interventions',
     aiNeedKeyToast: 'Ajoutez d’abord une clé API Gemini pour activer l’IA.',
     aiThinking: 'Analyse de la situation hivernale...',
+    offlineModeBadge: '📡 Mode Hors-Ligne',
   },
 
   de: {
@@ -613,6 +615,7 @@ export const TRANSLATIONS = {
     aiBriefBtn: '🤖 Generate AI Dispatch Briefing',
     aiNeedKeyToast: 'Enter a Gemini API key first to enable AI advice.',
     aiThinking: 'Analyzing winter emergency context...',
+    offlineModeBadge: '📡 Offline Mode',
   },
 
   nl: {
@@ -679,6 +682,7 @@ export const TRANSLATIONS = {
     aiBriefBtn: '🤖 Generate AI Dispatch Briefing',
     aiNeedKeyToast: 'Enter a Gemini API key first to enable AI advice.',
     aiThinking: 'Analyzing winter emergency context...',
+    offlineModeBadge: '📡 Offline Mode',
   },
 
   it: {
@@ -745,6 +749,7 @@ export const TRANSLATIONS = {
     aiBriefBtn: '🤖 Generate AI Dispatch Briefing',
     aiNeedKeyToast: 'Enter a Gemini API key first to enable AI advice.',
     aiThinking: 'Analyzing winter emergency context...',
+    offlineModeBadge: '📡 Offline Mode',
   },
 
   'fr-CA': {

@@ -1,0 +1,9 @@
+{
+  "name": "NordSecours — Winter Emergency Services",
+  "short_name": "NordSecours",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0b1d33",
+  "theme_color": "#0b1d33",
+  "description": "Winter emergency preparedness, community aid, and first responders coordination — works online and offline."
+}
