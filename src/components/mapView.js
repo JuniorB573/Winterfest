@@ -1,0 +1,512 @@
+import { COUNTRIES } from '../countries.js';
+import { MARKER_TYPES } from '../data.js';
+import { getState, loc, setState, t } from '../store.js';
+import { escapeHtml, openModal, severityBadge, showToast, statusBadge } from '../ui.js';
+
+let isPlacingPin = false;
+let zoomLevel = 1;
+let pan = { x: 0, y: 0 };
+
+function renderShelterStats(marker) {
+  if (marker.type !== 'shelter' || !marker.capacityMax) return '';
+  const pct = Math.min(100, Math.round((marker.capacityUsed / marker.capacityMax) * 100));
+  const free = Math.max(0, marker.capacityMax - marker.capacityUsed);
+  const amenities = (marker.amenities || [])
+    .map((a) => `<span class="badge badge--neutral">${escapeHtml(loc(a))}</span>`)
+    .join('');
+
+  return `
+    <div style="margin:10px 0;">
+      <div class="row-between" style="font-size:0.82rem;margin-bottom:4px;">
+        <strong>${escapeHtml(t('shelterOccupancy'))}</strong>
+        <span class="mono">${marker.capacityUsed}/${marker.capacityMax} (${escapeHtml(t('spotsFree', { n: free }))})</span>
+      </div>
+      <div class="progress-bar">
+        <div class="progress-bar__fill" style="width:${pct}%"></div>
+      </div>
+      ${amenities ? `<div class="row-wrap" style="margin-top:8px;">${amenities}</div>` : ''}
+    </div>
+  `;
+}
+
+function openReportModal(coords = { x: 500, y: 320 }) {
+  openModal({
+    title: t('reportModalTitle'),
+    bodyHtml: `
+      <form id="report-form">
+        <div class="form-group">
+          <label for="rep-type">${escapeHtml(t('repTypeLabel'))}</label>
+          <select id="rep-type" class="form-control" required>
+            <option value="ice">${escapeHtml(t('repOptIce'))}</option>
+            <option value="power">${escapeHtml(t('repOptPower'))}</option>
+            <option value="help">${escapeHtml(t('repOptHelp'))}</option>
+            <option value="shelter">${escapeHtml(t('repOptShelter'))}</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="rep-title">${escapeHtml(t('repTitleLabel'))}</label>
+          <input id="rep-title" class="form-control" type="text" required placeholder="${escapeHtml(t('repTitlePlaceholder'))}" />
+        </div>
+        <div class="form-group">
+          <label for="rep-zone">${escapeHtml(t('repZoneLabel'))}</label>
+          <input id="rep-zone" class="form-control" type="text" required placeholder="${escapeHtml(t('repZonePlaceholder'))}" />
+        </div>
+        <div class="grid-2">
+          <div class="form-group">
+            <label for="rep-severity">${escapeHtml(t('repSeverityLabel'))}</label>
+            <select id="rep-severity" class="form-control">
+              <option value="critical">${escapeHtml(t('sevCriticalOption'))}</option>
+              <option value="moderate" selected>${escapeHtml(t('sevModerateOption'))}</option>
+              <option value="info">${escapeHtml(t('sevInfoOption'))}</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>${escapeHtml(t('repCoordsLabel'))}</label>
+            <input class="form-control mono" type="text" readonly value="${Math.round(coords.x)}, ${Math.round(coords.y)}" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="rep-desc">${escapeHtml(t('repDescLabel'))}</label>
+          <textarea id="rep-desc" class="form-control" rows="3" required placeholder="${escapeHtml(t('repDescPlaceholder'))}"></textarea>
+        </div>
+        <div class="row-between">
+          <button type="button" class="btn btn--ghost" id="rep-cancel">${escapeHtml(t('cancel'))}</button>
+          <button type="submit" class="btn btn--primary">${escapeHtml(t('repSubmit'))}</button>
+        </div>
+      </form>
+    `,
+    onMount(root, close) {
+      root.querySelector('#rep-cancel')?.addEventListener('click', close);
+      root.querySelector('#report-form')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const type = root.querySelector('#rep-type').value;
+        const title = root.querySelector('#rep-title').value.trim();
+        const zone = root.querySelector('#rep-zone').value.trim();
+        const severity = root.querySelector('#rep-severity').value;
+        const description = root.querySelector('#rep-desc').value.trim();
+
+        const newMarker = {
+          id: 'm-' + Date.now(),
+          isCustom: true,
+          countryCode: getState().countryCode,
+          type,
+          title,
+          zone,
+          x: Math.max(40, Math.min(960, Math.round(coords.x))),
+          y: Math.max(40, Math.min(600, Math.round(coords.y))),
+          severity,
+          status: 'open',
+          description,
+          capacityMax: type === 'shelter' ? 40 : undefined,
+          capacityUsed: type === 'shelter' ? 5 : undefined,
+          amenities:
+            type === 'shelter'
+              ? [
+                  { en: 'Heating', fr: 'Chauffage' },
+                  { en: 'Hot water', fr: 'Eau chaude' },
+                ]
+              : undefined,
+          confirmations: 1,
+          updatedAt: { en: 'Just now', fr: "À l'instant" },
+          assignedUnit: null,
+        };
+
+        setState((prev) => ({
+          markers: [newMarker, ...prev.markers],
+          selectedMarkerId: newMarker.id,
+          mapFilter: 'all',
+        }));
+        isPlacingPin = false;
+        close();
+        showToast(t('toastReportAdded'));
+      });
+    },
+  });
+}
+
+function buildSvgMap(markers, selectedId, showRadar, isDark, country) {
+  const roadColor = isDark ? '#1e3a5f' : '#ffffff';
+  const roadStroke = isDark ? '#2c4f7c' : '#cbd5e1';
+  const waterColor = isDark ? '#0b2948' : '#93c5fd';
+  const zoneLabelColor = isDark ? 'rgba(226,232,240,0.28)' : 'rgba(15,23,42,0.28)';
+  const gridColor = isDark ? 'rgba(148,163,184,0.1)' : 'rgba(15,23,42,0.06)';
+  const profile = country.mapProfile || COUNTRIES.INTL.mapProfile;
+  const riverPath = profile.riverPath || 'M -20 430 Q 250 370 500 415 T 1020 390';
+  const districtsHtml = (profile.districts || [])
+    .map(
+      (d) =>
+        `<text x="${d.x}" y="${d.y}" font-size="16" font-weight="800" fill="${zoneLabelColor}" letter-spacing="2">${escapeHtml(
+          loc(d.label)
+        )}</text>`
+    )
+    .join('');
+
+  const radarLayer = showRadar
+    ? `
+      <g opacity="0.55" pointer-events="none">
+        <ellipse cx="260" cy="190" rx="190" ry="115" fill="url(#snowRadar)" />
+        <ellipse cx="560" cy="410" rx="220" ry="105" fill="url(#iceRadar)" />
+      </g>
+    `
+    : '';
+
+  const markerElements = markers
+    .map((m) => {
+      const meta = MARKER_TYPES[m.type] || MARKER_TYPES.ice;
+      const isSelected = m.id === selectedId;
+      const isUrgent = m.severity === 'critical' && m.status !== 'resolved';
+      const titleText = loc(m.title);
+      return `
+        <g class="map-marker" data-marker-id="${escapeHtml(m.id)}" transform="translate(${m.x}, ${m.y})">
+          ${isUrgent ? `<circle class="marker-pulse" r="20" fill="${meta.color}" opacity="0.35" />` : ''}
+          ${isSelected ? `<circle r="22" fill="none" stroke="${meta.color}" stroke-width="3" stroke-dasharray="4 3" />` : ''}
+          <circle class="marker-circle" r="15" fill="${meta.color}" stroke="#ffffff" stroke-width="2.5" />
+          <text text-anchor="middle" dominant-baseline="central" font-size="14">${meta.icon}</text>
+          <rect x="-56" y="19" width="112" height="18" rx="6" fill="${isDark ? '#0f1e33' : '#ffffff'}" stroke="${meta.color}" stroke-width="1" opacity="0.92" />
+          <text y="31" text-anchor="middle" font-size="9.5" font-weight="700" fill="${isDark ? '#f1f5f9' : '#0f172a'}">
+            ${escapeHtml(titleText.slice(0, 18))}${titleText.length > 18 ? '…' : ''}
+          </text>
+        </g>
+      `;
+    })
+    .join('');
+
+  return `
+    <svg id="tactical-map-svg" class="map-svg" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${escapeHtml(t('mapTitle'))}">
+      <defs>
+        <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse">
+          <path d="M 50 0 L 0 0 0 50" fill="none" stroke="${gridColor}" stroke-width="1" />
+        </pattern>
+        <radialGradient id="snowRadar">
+          <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.48" />
+          <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+        </radialGradient>
+        <radialGradient id="iceRadar">
+          <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.4" />
+          <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
+        </radialGradient>
+      </defs>
+
+      <g id="map-viewport" transform="translate(${pan.x}, ${pan.y}) scale(${zoomLevel})">
+        <rect width="1000" height="640" fill="url(#grid)" />
+
+        <path d="${riverPath}" fill="none" stroke="${waterColor}" stroke-width="44" stroke-linecap="round" />
+
+        <g stroke="${roadStroke}" stroke-width="14" fill="none" stroke-linecap="round">
+          <path d="M 80 140 L 920 140" />
+          <path d="M 70 305 L 930 295" />
+          <path d="M 110 520 L 890 505" />
+          <path d="M 240 50 L 260 600" />
+          <path d="M 510 40 L 530 610" />
+          <path d="M 770 60 L 740 590" />
+        </g>
+        <g stroke="${roadColor}" stroke-width="9" fill="none" stroke-linecap="round">
+          <path d="M 80 140 L 920 140" />
+          <path d="M 70 305 L 930 295" />
+          <path d="M 110 520 L 890 505" />
+          <path d="M 240 50 L 260 600" />
+          <path d="M 510 40 L 530 610" />
+          <path d="M 770 60 L 740 590" />
+        </g>
+
+        ${districtsHtml}
+
+        ${radarLayer}
+        ${markerElements}
+      </g>
+    </svg>
+  `;
+}
+
+export function renderMapView(container) {
+  const state = getState();
+  const country = COUNTRIES[state.countryCode] || COUNTRIES.CA;
+  const profile = country.mapProfile || COUNTRIES.INTL.mapProfile;
+  const visibleMarkers = state.markers.filter((m) => {
+    if (state.mapFilter === 'all') return m.status !== 'resolved';
+    return m.type === state.mapFilter && m.status !== 'resolved';
+  });
+
+  const selected =
+    state.markers.find((m) => m.id === state.selectedMarkerId) || visibleMarkers[0] || null;
+
+  const filterButtons = [
+    { id: 'all', label: t('filterAll'), icon: '🌐' },
+    ...Object.values(MARKER_TYPES).map((m) => ({
+      id: m.id,
+      label: loc(m.label),
+      icon: m.icon,
+    })),
+  ]
+    .map((f) => {
+      const count =
+        f.id === 'all'
+          ? state.markers.filter((m) => m.status !== 'resolved').length
+          : state.markers.filter((m) => m.type === f.id && m.status !== 'resolved').length;
+      return `
+        <button class="chip ${state.mapFilter === f.id ? 'is-active' : ''}" data-filter="${f.id}" type="button">
+          <span>${f.icon}</span>
+          <span>${escapeHtml(f.label)}</span>
+          <span class="mono">(${count})</span>
+        </button>
+      `;
+    })
+    .join('');
+
+  const feedItems = visibleMarkers
+    .map((m) => {
+      const meta = MARKER_TYPES[m.type] || MARKER_TYPES.ice;
+      return `
+        <button class="feed-item ${selected && selected.id === m.id ? 'is-selected' : ''}" data-select-marker="${escapeHtml(m.id)}" type="button">
+          <div class="feed-item__top">
+            <span class="badge ${meta.badgeClass}">${meta.icon} ${escapeHtml(loc(meta.label))}</span>
+            ${severityBadge(m.severity)}
+          </div>
+          <div class="feed-item__title">${escapeHtml(loc(m.title))}</div>
+          <div class="feed-item__meta">
+            <span>${escapeHtml(loc(m.zone))}</span>
+            <span>👍 ${m.confirmations}</span>
+          </div>
+        </button>
+      `;
+    })
+    .join('');
+
+  const selectedMeta = selected ? MARKER_TYPES[selected.type] || MARKER_TYPES.ice : null;
+
+  container.innerHTML = `
+    <div class="section-header">
+      <div>
+        <h1 class="section-title">${escapeHtml(t('mapTitle'))}</h1>
+        <p class="section-desc">${escapeHtml(t('mapDesc'))}</p>
+      </div>
+      <div class="row-wrap">
+        <button id="btn-place-pin" class="btn btn--primary" type="button">
+          ${escapeHtml(isPlacingPin ? t('btnPlacingPin') : t('btnPlacePin'))}
+        </button>
+      </div>
+    </div>
+
+    <div class="map-workspace">
+      <aside class="map-sidebar">
+        <div class="card">
+          <div class="row-between" style="margin-bottom:8px;">
+            <strong>${escapeHtml(t('quickFilters'))}</strong>
+            <span class="badge badge--info">${escapeHtml(t('activeCount', { n: visibleMarkers.length }))}</span>
+          </div>
+          <div class="filter-chips">${filterButtons}</div>
+        </div>
+        <div class="feed-list">
+          ${feedItems || `<div class="card muted">${escapeHtml(t('noActiveFilter'))}</div>`}
+        </div>
+      </aside>
+
+      <section class="map-stage">
+        <div class="map-toolbar">
+          <div class="map-toolbar__group">
+            <span class="badge badge--info" style="background:var(--bg-elevated);border:1px solid var(--border);padding:6px 10px;">
+              ${country.flag} ${escapeHtml(loc(country.name))} • ${escapeHtml(profile.city)} (${escapeHtml(profile.coords)})
+            </span>
+            <button id="btn-toggle-radar" class="btn btn--sm ${state.showRadarOverlay ? 'btn--primary' : 'btn--ghost'}" style="background:${state.showRadarOverlay ? '' : 'var(--bg-elevated)'}" type="button">
+              ${escapeHtml(t('radarBtn'))}
+            </button>
+          </div>
+          <div class="map-toolbar__group">
+            <button id="btn-zoom-in" class="btn btn--ghost btn--sm" style="background:var(--bg-elevated)" type="button" title="Zoom +">➕</button>
+            <button id="btn-zoom-out" class="btn btn--ghost btn--sm" style="background:var(--bg-elevated)" type="button" title="Zoom -">➖</button>
+            <button id="btn-zoom-reset" class="btn btn--ghost btn--sm" style="background:var(--bg-elevated)" type="button" title="Reset">🎯</button>
+          </div>
+        </div>
+
+        ${
+          isPlacingPin
+            ? `<div class="placement-hint">
+                 <span>${escapeHtml(t('placementHint'))}</span>
+                 <button id="btn-cancel-place" class="btn btn--sm btn--danger" type="button">${escapeHtml(t('cancel'))}</button>
+               </div>`
+            : ''
+        }
+
+        <div id="map-svg-wrap" class="map-svg-wrap ${isPlacingPin ? 'is-placing' : ''}">
+          ${buildSvgMap(visibleMarkers, selected?.id, state.showRadarOverlay, state.polarTheme, country)}
+        </div>
+
+        <div class="map-legend">
+          <span><i class="legend-dot" style="background:#059669"></i>${escapeHtml(t('legendShelter'))}</span>
+          <span><i class="legend-dot" style="background:#d97706"></i>${escapeHtml(t('legendIce'))}</span>
+          <span><i class="legend-dot" style="background:#dc2626"></i>${escapeHtml(t('legendPower'))}</span>
+          <span><i class="legend-dot" style="background:#7c3aed"></i>${escapeHtml(t('legendHelp'))}</span>
+          <span><i class="legend-dot" style="background:#0284c7"></i>${escapeHtml(t('legendResponder'))}</span>
+        </div>
+
+        ${
+          selected
+            ? `
+          <div class="map-inspector">
+            <div class="map-inspector__header">
+              <div>
+                <div class="row-wrap" style="margin-bottom:5px;">
+                  <span class="badge ${selectedMeta.badgeClass}">${selectedMeta.icon} ${escapeHtml(loc(selectedMeta.label))}</span>
+                  ${statusBadge(selected.status)}
+                </div>
+                <h3 style="margin:0;font-size:1.02rem;">${escapeHtml(loc(selected.title))}</h3>
+                <div class="muted" style="font-size:0.8rem;margin-top:2px;">${escapeHtml(loc(selected.zone))} • ${escapeHtml(loc(selected.updatedAt))}</div>
+              </div>
+              <button id="btn-close-inspector" class="btn btn--ghost btn--sm" type="button" aria-label="Close">✕</button>
+            </div>
+            <p style="font-size:0.88rem;margin:10px 0;">${escapeHtml(loc(selected.description))}</p>
+            ${renderShelterStats(selected)}
+            ${
+              selected.assignedUnit
+                ? `<div style="font-size:0.82rem;margin-bottom:8px;">${escapeHtml(t('assignedUnitLabel'))} <strong>${escapeHtml(selected.assignedUnit)}</strong></div>`
+                : ''
+            }
+            <div class="row-between" style="margin-top:10px;">
+              <button id="btn-confirm-marker" class="btn btn--ghost btn--sm" type="button">
+                ${escapeHtml(t('confirmBtn', { n: selected.confirmations }))}
+              </button>
+              ${
+                selected.type === 'shelter'
+                  ? `<div class="row-wrap">
+                       <button id="btn-shelter-dec" class="btn btn--ghost btn--sm mono" type="button" title="-1">−1</button>
+                       <button id="btn-reserve-spot" class="btn btn--success btn--sm mono" type="button">+1</button>
+                     </div>`
+                  : `<button id="btn-go-dispatch" class="btn btn--primary btn--sm" type="button">${escapeHtml(t('manageRespondersBtn'))}</button>`
+              }
+            </div>
+          </div>
+        `
+            : ''
+        }
+      </section>
+    </div>
+  `;
+
+  container.querySelectorAll('[data-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setState({ mapFilter: btn.getAttribute('data-filter') });
+    });
+  });
+
+  container.querySelectorAll('[data-select-marker], [data-marker-id]').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = el.getAttribute('data-select-marker') || el.getAttribute('data-marker-id');
+      setState({ selectedMarkerId: id });
+    });
+  });
+
+  container.querySelector('#btn-place-pin')?.addEventListener('click', () => {
+    isPlacingPin = !isPlacingPin;
+    renderMapView(container);
+  });
+
+  container.querySelector('#btn-cancel-place')?.addEventListener('click', () => {
+    isPlacingPin = false;
+    renderMapView(container);
+  });
+
+  container.querySelector('#btn-toggle-radar')?.addEventListener('click', () => {
+    setState((prev) => ({ showRadarOverlay: !prev.showRadarOverlay }));
+  });
+
+  container.querySelector('#btn-zoom-in')?.addEventListener('click', () => {
+    zoomLevel = Math.min(1.8, +(zoomLevel + 0.15).toFixed(2));
+    renderMapView(container);
+  });
+  container.querySelector('#btn-zoom-out')?.addEventListener('click', () => {
+    zoomLevel = Math.max(0.85, +(zoomLevel - 0.15).toFixed(2));
+    renderMapView(container);
+  });
+  container.querySelector('#btn-zoom-reset')?.addEventListener('click', () => {
+    zoomLevel = 1;
+    pan = { x: 0, y: 0 };
+    renderMapView(container);
+  });
+
+  const svg = container.querySelector('#tactical-map-svg');
+  const viewport = container.querySelector('#map-viewport');
+  let dragStart = null;
+
+  svg?.addEventListener('pointerdown', (e) => {
+    if (isPlacingPin || e.target.closest('.map-marker')) return;
+    const rect = svg.getBoundingClientRect();
+    svg.setPointerCapture?.(e.pointerId);
+    dragStart = {
+      clientX: e.clientX,
+      clientY: e.clientY,
+      originX: pan.x,
+      originY: pan.y,
+      scaleX: 1000 / Math.max(1, rect.width),
+      scaleY: 640 / Math.max(1, rect.height),
+    };
+  });
+
+  svg?.addEventListener('pointermove', (e) => {
+    if (!dragStart || !viewport) return;
+    const dx = (e.clientX - dragStart.clientX) * dragStart.scaleX;
+    const dy = (e.clientY - dragStart.clientY) * dragStart.scaleY;
+    pan = {
+      x: Math.max(-350, Math.min(350, dragStart.originX + dx)),
+      y: Math.max(-220, Math.min(220, dragStart.originY + dy)),
+    };
+    viewport.setAttribute('transform', `translate(${pan.x}, ${pan.y}) scale(${zoomLevel})`);
+  });
+
+  const endDrag = () => {
+    dragStart = null;
+  };
+  svg?.addEventListener('pointerup', endDrag);
+  svg?.addEventListener('pointercancel', endDrag);
+
+  svg?.addEventListener('click', (e) => {
+    if (!isPlacingPin) return;
+    const rect = svg.getBoundingClientRect();
+    const viewX = ((e.clientX - rect.left) / rect.width) * 1000;
+    const viewY = ((e.clientY - rect.top) / rect.height) * 640;
+    const mapX = (viewX - pan.x) / zoomLevel;
+    const mapY = (viewY - pan.y) / zoomLevel;
+    openReportModal({ x: mapX, y: mapY });
+  });
+
+  container.querySelector('#btn-close-inspector')?.addEventListener('click', () => {
+    setState({ selectedMarkerId: null });
+  });
+
+  container.querySelector('#btn-confirm-marker')?.addEventListener('click', () => {
+    if (!selected) return;
+    setState((prev) => ({
+      markers: prev.markers.map((m) =>
+        m.id === selected.id ? { ...m, confirmations: m.confirmations + 1 } : m
+      ),
+    }));
+    showToast(t('toastConfirmed'));
+  });
+
+  container.querySelector('#btn-shelter-dec')?.addEventListener('click', () => {
+    if (!selected) return;
+    setState((prev) => ({
+      markers: prev.markers.map((m) =>
+        m.id === selected.id && m.capacityUsed > 0
+          ? { ...m, capacityUsed: m.capacityUsed - 1 }
+          : m
+      ),
+    }));
+  });
+
+  container.querySelector('#btn-reserve-spot')?.addEventListener('click', () => {
+    if (!selected) return;
+    setState((prev) => ({
+      markers: prev.markers.map((m) =>
+        m.id === selected.id && m.capacityUsed < m.capacityMax
+          ? { ...m, capacityUsed: m.capacityUsed + 1 }
+          : m
+      ),
+    }));
+    showToast(t('toastShelterCheckedIn'));
+  });
+
+  container.querySelector('#btn-go-dispatch')?.addEventListener('click', () => {
+    setState({ activeTab: 'responders' });
+  });
+}
