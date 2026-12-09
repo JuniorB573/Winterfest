@@ -3,7 +3,7 @@
  * optional Cloudflare Worker backend (set DEFAULT_CLOUDFLARE_WORKER_URL below).
  */
 
-export const DEFAULT_CLOUDFLARE_WORKER_URL = '';
+export const DEFAULT_CLOUDFLARE_WORKER_URL = 'https://winterfest.mariejunior564.workers.dev/';
 
 export const ASSISTANT_FAQ = [
   {

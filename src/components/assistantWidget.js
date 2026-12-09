@@ -63,6 +63,10 @@ export function renderAssistantWidget() {
     )
     .join('');
 
+  const isCloudflareActive = Boolean(
+    String(DEFAULT_CLOUDFLARE_WORKER_URL || '').trim() && navigator.onLine !== false
+  );
+
   root.innerHTML = `
     ${
       isOpen
@@ -72,8 +76,8 @@ export function renderAssistantWidget() {
           <div>
             <div class="row-wrap" style="gap:6px;">
               <strong>🤖 ${escapeHtml(t('assistantTitle'))}</strong>
-              <span class="badge badge--info" style="font-size:0.68rem;">
-                ${escapeHtml(t('assistantModeLocal'))}
+              <span class="badge ${isCloudflareActive ? 'badge--success' : 'badge--info'}" style="font-size:0.68rem;">
+                ${escapeHtml(isCloudflareActive ? t('assistantModeCloudflare') : t('assistantModeLocal'))}
               </span>
             </div>
             <div class="muted" style="font-size:0.74rem;">${escapeHtml(t('assistantSubtitle'))}</div>
