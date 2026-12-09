@@ -3,7 +3,7 @@
  * Holds your API key securely in Cloudflare Worker Secrets (never exposed to clients).
  *
  * Supported backends:
- *  - Gemini API: set secret AI_API_KEY (auto-detected if key starts with "AIza", or set var AI_PROVIDER="gemini")
+ *  - Gemini API: set secret GEMINI_API_KEY or AI_API_KEY
  *  - OpenAI-compatible API: set secret AI_API_KEY and var AI_PROVIDER="openai"
  *  - Cloudflare Workers AI (no external key): bind [ai] in wrangler.toml
  */
@@ -31,9 +31,10 @@ function corsHeaders(origin = '*') {
   };
 }
 
-async function callGemini(apiKey, userMessage, model = 'gemini-2.5-flash') {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
+async function postGeminiModel(apiKey, model, userMessage) {
+  const cleanModel = String(model).replace(/^models\//, '');
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  return fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -42,9 +43,66 @@ async function callGemini(apiKey, userMessage, model = 'gemini-2.5-flash') {
       generationConfig: { temperature: 0.3, maxOutputTokens: 350 },
     }),
   });
-  if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
+}
+
+async function discoverGeminiModels(apiKey) {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+  );
+  if (!res.ok) return [];
   const data = await res.json();
-  return data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  return (data?.models || [])
+    .filter(
+      (m) =>
+        Array.isArray(m.supportedGenerationMethods) &&
+        m.supportedGenerationMethods.includes('generateContent') &&
+        /gemini/i.test(m.name || '')
+    )
+    .sort((a, b) => (/flash/i.test(b.name) ? 1 : 0) - (/flash/i.test(a.name) ? 1 : 0))
+    .map((m) => String(m.name).replace(/^models\//, ''));
+}
+
+async function callGemini(apiKey, userMessage, preferredModel) {
+  const preset = [
+    preferredModel,
+    'gemini-2.5-flash',
+    'gemini-2.0-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-1.5-flash',
+  ].filter(Boolean);
+
+  const tried = new Set();
+  let lastError = 'Gemini request failed';
+
+  for (const model of preset) {
+    if (tried.has(model)) continue;
+    tried.add(model);
+    const res = await postGeminiModel(apiKey, model, userMessage);
+    if (res.ok) {
+      const data = await res.json();
+      return data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    }
+    const errText = await res.text().catch(() => '');
+    lastError = `Gemini HTTP ${res.status} (${model}): ${errText.slice(0, 180)}`;
+    if (res.status !== 404) {
+      throw new Error(lastError);
+    }
+  }
+
+  const discovered = await discoverGeminiModels(apiKey);
+  for (const model of discovered) {
+    if (tried.has(model)) continue;
+    tried.add(model);
+    const res = await postGeminiModel(apiKey, model, userMessage);
+    if (res.ok) {
+      const data = await res.json();
+      return data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    }
+    const errText = await res.text().catch(() => '');
+    lastError = `Gemini HTTP ${res.status} (${model}): ${errText.slice(0, 180)}`;
+  }
+
+  throw new Error(lastError);
 }
 
 async function callOpenAICompatible(apiKey, userMessage, env) {
@@ -98,7 +156,7 @@ export default {
       const ctx = body?.context ? JSON.stringify(body.context) : '{}';
       const prompt = `Language: ${lang}\nApp context: ${ctx}\nUser question: ${question}`;
 
-      const apiKey = env.GEMINI_API_KEY || env.AI_API_KEY || '';
+      const apiKey = String(env.GEMINI_API_KEY || env.AI_API_KEY || '').trim();
       let answer = '';
       if (apiKey) {
         const defaultProvider = env.GEMINI_API_KEY || apiKey.startsWith('AIza') ? 'gemini' : 'openai';
@@ -116,7 +174,7 @@ export default {
         });
         answer = res?.response || '';
       } else {
-        return new Response(JSON.stringify({ error: 'AI_API_KEY or Cloudflare AI binding not configured' }), {
+        return new Response(JSON.stringify({ error: 'GEMINI_API_KEY or AI_API_KEY not configured' }), {
           status: 503,
           headers: corsHeaders(origin),
         });
