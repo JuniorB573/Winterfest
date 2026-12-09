@@ -1,12 +1,12 @@
-import { askGemini } from '../aiAssistant.js';
-import { COUNTRIES, LANGUAGES } from '../countries.js';
+import { COUNTRIES } from '../countries.js';
 import { MARKER_TYPES } from '../data.js';
-import { getState, loc, resetDemoData, setState, t } from '../store.js';
-import { escapeHtml, openModal, severityBadge, showToast, statusBadge } from '../ui.js';
+import { RESPONDER_DEMO_CODE, getState, loc, setState, t } from '../store.js';
+import { escapeHtml, severityBadge, showToast, statusBadge, trustBadge } from '../ui.js';
 
 function priorityScore(marker) {
   const sevWeight = marker.severity === 'critical' ? 100 : marker.severity === 'moderate' ? 50 : 10;
-  const statusWeight = marker.status === 'resolved' ? -500 : marker.status === 'open' ? 20 : 0;
+  const statusWeight =
+    marker.status === 'resolved' ? -500 : marker.status === 'flagged' ? 40 : marker.status === 'open' ? 20 : 0;
   return sevWeight + statusWeight + (marker.confirmations || 0);
 }
 
@@ -18,7 +18,7 @@ export function renderRespondersView(container) {
     .filter((m) => m.type !== 'shelter' && m.type !== 'responder')
     .sort((a, b) => priorityScore(b) - priorityScore(a));
 
-  const activeIncidents = incidents.filter((m) => m.status !== 'resolved');
+  const activeIncidents = incidents.filter((m) => m.status !== 'resolved' && m.status !== 'flagged');
   const criticalCount = activeIncidents.filter((m) => m.severity === 'critical').length;
   const shelters = state.markers.filter((m) => m.type === 'shelter');
   const freeBeds = shelters.reduce(
@@ -26,6 +26,66 @@ export function renderRespondersView(container) {
     0
   );
   const deployedUnits = state.units.filter((u) => u.statusKey !== 'statusAvailable').length;
+
+  const kpisHtml = `
+    <div class="grid-4" style="margin-bottom:16px;">
+      <div class="card kpi-card">
+        <span class="kpi-card__label">${escapeHtml(t('kpiActive'))}</span>
+        <span class="kpi-card__value">${activeIncidents.length}</span>
+      </div>
+      <div class="card kpi-card">
+        <span class="kpi-card__label">${escapeHtml(t('kpiCritical'))}</span>
+        <span class="kpi-card__value" style="color:var(--danger);">${criticalCount}</span>
+      </div>
+      <div class="card kpi-card">
+        <span class="kpi-card__label">${escapeHtml(t('kpiBeds'))}</span>
+        <span class="kpi-card__value" style="color:var(--success);">${freeBeds}</span>
+      </div>
+      <div class="card kpi-card">
+        <span class="kpi-card__label">${escapeHtml(t('kpiUnits'))}</span>
+        <span class="kpi-card__value" style="color:var(--primary);">${deployedUnits}/${state.units.length}</span>
+      </div>
+    </div>
+  `;
+
+  if (!state.responderUnlocked) {
+    container.innerHTML = `
+      <div class="section-header">
+        <div>
+          <h1 class="section-title">${escapeHtml(t('hqTitle'))}</h1>
+          <p class="section-desc">${escapeHtml(t('hqDesc'))} <span class="badge badge--info">${country.flag} ${escapeHtml(loc(country.name))}</span></p>
+        </div>
+      </div>
+
+      ${kpisHtml}
+
+      <section class="card stack-md" style="max-width:520px;margin:0 auto;">
+        <h2 style="margin:0;font-size:1.18rem;">${escapeHtml(t('responderLockedTitle'))}</h2>
+        <p class="muted" style="margin:0;font-size:0.9rem;">${escapeHtml(t('responderLockedDesc'))}</p>
+        <form id="responder-unlock-form" class="stack-sm">
+          <div class="form-group" style="margin:0;">
+            <label for="responder-pin-input">${escapeHtml(t('responderPinLabel'))}</label>
+            <input id="responder-pin-input" class="form-control mono" type="password" inputmode="numeric" placeholder="${escapeHtml(t('responderPinPlaceholder'))}" required />
+          </div>
+          <div class="row-between" style="flex-wrap:wrap;">
+            <span class="muted" style="font-size:0.82rem;">${escapeHtml(t('responderAuthNote'))}</span>
+            <button class="btn btn--primary" type="submit">${escapeHtml(t('responderUnlockBtn'))}</button>
+          </div>
+        </form>
+      </section>
+    `;
+
+    container.querySelector('#responder-unlock-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const pin = container.querySelector('#responder-pin-input').value.trim();
+      if (pin === RESPONDER_DEMO_CODE) {
+        setState({ responderUnlocked: true });
+      } else {
+        showToast(t('responderWrongPin'));
+      }
+    });
+    return;
+  }
 
   const rowsHtml = incidents
     .map((inc) => {
@@ -37,7 +97,8 @@ export function renderRespondersView(container) {
               <span class="badge ${meta.badgeClass}">${meta.icon} ${escapeHtml(loc(meta.label))}</span>
               ${severityBadge(inc.severity)}
               ${statusBadge(inc.status)}
-              <span class="mono muted" style="font-size:0.78rem;">👍 ${inc.confirmations}</span>
+              ${trustBadge(inc)}
+              <span class="mono muted" style="font-size:0.78rem;">👍 ${inc.confirmations || 0} • 🚩 ${inc.flags || 0}</span>
             </div>
             <strong style="display:block;">${escapeHtml(loc(inc.title))}</strong>
             <div class="muted" style="font-size:0.82rem;">${escapeHtml(loc(inc.zone))} • ${escapeHtml(loc(inc.description))}</div>
@@ -66,10 +127,16 @@ export function renderRespondersView(container) {
           <div class="row-wrap">
             <button class="btn btn--ghost btn--sm" data-view-on-map="${escapeHtml(inc.id)}" type="button">${escapeHtml(t('btnMap'))}</button>
             ${
+              !inc.verifiedByResponder
+                ? `<button class="btn btn--primary btn--sm" data-verify-inc="${escapeHtml(inc.id)}" type="button">${escapeHtml(t('btnVerifyOfficial'))}</button>`
+                : ''
+            }
+            ${
               inc.status !== 'resolved'
                 ? `<button class="btn btn--success btn--sm" data-resolve-inc="${escapeHtml(inc.id)}" type="button">${escapeHtml(t('btnResolve'))}</button>`
                 : `<button class="btn btn--ghost btn--sm" data-reopen-inc="${escapeHtml(inc.id)}" type="button">${escapeHtml(t('btnReopen'))}</button>`
             }
+            <button class="btn btn--danger btn--sm" data-reject-inc="${escapeHtml(inc.id)}" type="button">${escapeHtml(t('btnRejectFake'))}</button>
           </div>
         </div>
       `;
@@ -99,29 +166,11 @@ export function renderRespondersView(container) {
         <p class="section-desc">${escapeHtml(t('hqDesc'))} <span class="badge badge--info">${country.flag} ${escapeHtml(loc(country.name))}</span></p>
       </div>
       <div class="row-wrap">
-        <button id="btn-ai-briefing" class="btn btn--primary btn--sm" type="button">${escapeHtml(t('aiBriefBtn'))}</button>
-        <button id="btn-reset-demo" class="btn btn--ghost btn--sm" type="button">${escapeHtml(t('resetDemoBtn'))}</button>
+        <button id="btn-lock-hq" class="btn btn--ghost btn--sm" type="button">${escapeHtml(t('responderLockBtn'))}</button>
       </div>
     </div>
 
-    <div class="grid-4" style="margin-bottom:16px;">
-      <div class="card kpi-card">
-        <span class="kpi-card__label">${escapeHtml(t('kpiActive'))}</span>
-        <span class="kpi-card__value">${activeIncidents.length}</span>
-      </div>
-      <div class="card kpi-card">
-        <span class="kpi-card__label">${escapeHtml(t('kpiCritical'))}</span>
-        <span class="kpi-card__value" style="color:var(--danger);">${criticalCount}</span>
-      </div>
-      <div class="card kpi-card">
-        <span class="kpi-card__label">${escapeHtml(t('kpiBeds'))}</span>
-        <span class="kpi-card__value" style="color:var(--success);">${freeBeds}</span>
-      </div>
-      <div class="card kpi-card">
-        <span class="kpi-card__label">${escapeHtml(t('kpiUnits'))}</span>
-        <span class="kpi-card__value" style="color:var(--primary);">${deployedUnits}/${state.units.length}</span>
-      </div>
-    </div>
+    ${kpisHtml}
 
     <div class="grid-2" style="margin-bottom:16px;align-items:start;">
       <section class="card stack-sm">
@@ -151,6 +200,10 @@ export function renderRespondersView(container) {
     </section>
   `;
 
+  container.querySelector('#btn-lock-hq')?.addEventListener('click', () => {
+    setState({ responderUnlocked: false });
+  });
+
   container.querySelector('#broadcast-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const text = container.querySelector('#broadcast-input').value.trim();
@@ -176,6 +229,35 @@ export function renderRespondersView(container) {
         ),
       }));
       showToast(unit ? t('toastUnitAssigned', { unit }) : t('toastUnitCleared'));
+    });
+  });
+
+  container.querySelectorAll('[data-verify-inc]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-verify-inc');
+      setState((prev) => ({
+        markers: prev.markers.map((m) =>
+          m.id === id
+            ? {
+                ...m,
+                verifiedByResponder: true,
+                status: m.status === 'flagged' ? 'open' : m.status,
+                updatedAt: { en: 'Just now', fr: "À l'instant" },
+              }
+            : m
+        ),
+      }));
+      showToast(t('toastVerifiedOfficial'));
+    });
+  });
+
+  container.querySelectorAll('[data-reject-inc]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-reject-inc');
+      setState((prev) => ({
+        markers: prev.markers.filter((m) => m.id !== id),
+      }));
+      showToast(t('toastRejectedFake'));
     });
   });
 
@@ -207,49 +289,6 @@ export function renderRespondersView(container) {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-view-on-map');
       setState({ activeTab: 'map', selectedMarkerId: id, mapFilter: 'all' });
-    });
-  });
-
-  container.querySelector('#btn-reset-demo')?.addEventListener('click', () => {
-    resetDemoData();
-    showToast(t('toastDemoReset'));
-  });
-
-  container.querySelector('#btn-ai-briefing')?.addEventListener('click', async () => {
-    const s = getState();
-    if (!s.geminiApiKey) {
-      showToast(t('aiNeedKeyToast'));
-      return;
-    }
-    const langObj = LANGUAGES[s.lang] || LANGUAGES['en-CA'];
-    const summaryList = activeIncidents
-      .map((inc) => `- [${inc.severity}] ${loc(inc.title)} (${loc(inc.zone)})`)
-      .join('\n');
-
-    openModal({
-      title: t('aiBriefBtn'),
-      bodyHtml: `<div id="ai-brief-body" style="white-space:pre-wrap;font-size:0.9rem;">${escapeHtml(t('aiThinking'))}</div>`,
-      async onMount(root) {
-        const box = root.querySelector('#ai-brief-body');
-        try {
-          const reply = await askGemini({
-            apiKey: s.geminiApiKey,
-            prompt: `Create a concise emergency dispatch briefing prioritizing these active winter incidents:\n${summaryList}`,
-            context: {
-              langName: langObj.label,
-              countryName: loc(country.name),
-              countryCode: country.code,
-              city: s.customLocation?.city || country.mapProfile?.city || 'Local',
-              tempC: s.weather.tempC,
-              windKmh: s.weather.windKmh,
-              incidentSummary: activeIncidents.length,
-            },
-          });
-          box.textContent = reply;
-        } catch (err) {
-          box.textContent = `Error: ${err.message}`;
-        }
-      },
     });
   });
 }

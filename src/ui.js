@@ -62,5 +62,16 @@ export function severityBadge(severity) {
 export function statusBadge(status) {
   if (status === 'resolved') return `<span class="badge badge--success">${escapeHtml(t('statusResolved'))}</span>`;
   if (status === 'in_progress') return `<span class="badge badge--warning">${escapeHtml(t('statusInProgress'))}</span>`;
+  if (status === 'flagged') return `<span class="badge badge--danger">🚩</span>`;
   return `<span class="badge badge--neutral">${escapeHtml(t('statusOpen'))}</span>`;
+}
+
+export function trustBadge(marker) {
+  if (marker.verifiedByResponder) {
+    return `<span class="badge badge--info">${escapeHtml(t('trustVerified'))}</span>`;
+  }
+  if ((marker.confirmations || 0) >= 3) {
+    return `<span class="badge badge--success">${escapeHtml(t('trustCommunity'))}</span>`;
+  }
+  return `<span class="badge badge--neutral">${escapeHtml(t('trustUnverified'))}</span>`;
 }

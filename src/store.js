@@ -8,12 +8,17 @@ import {
 import { createTranslator } from './i18n.js';
 import { fetchLiveWeather } from './liveServices.js';
 
-const STORAGE_KEY = 'nordsecours_winterfest_state_v4';
+const STORAGE_KEY = 'nordsecours_winterfest_state_v5';
+export const RESPONDER_DEMO_CODE = '1120';
 
 export function markersForCountry(countryCode) {
   const country = COUNTRIES[countryCode] || COUNTRIES.INTL;
   const source = country.mapProfile?.markers || INITIAL_MARKERS;
-  return structuredClone(source);
+  return structuredClone(source).map((m) => ({
+    flags: 0,
+    verifiedByResponder: m.type === 'responder' || m.id.endsWith('-1'),
+    ...m,
+  }));
 }
 
 const defaultState = () => {
@@ -21,7 +26,7 @@ const defaultState = () => {
   const country = COUNTRIES[countryCode] || COUNTRIES.CA;
   const markers = markersForCountry(countryCode);
   return {
-    schemaVersion: 4,
+    schemaVersion: 5,
     lang: country.defaultLang || 'en-CA',
     countryCode,
     customLocation: null,
@@ -34,6 +39,9 @@ const defaultState = () => {
     mapFilter: 'all',
     showRadarOverlay: true,
     markers,
+    votedIds: [],
+    flaggedIds: [],
+    responderUnlocked: false,
     checklists: structuredClone(INITIAL_CHECKLISTS),
     mutualAid: structuredClone(INITIAL_MUTUAL_AID),
     units: structuredClone(RESPONDER_UNITS),
@@ -43,7 +51,6 @@ const defaultState = () => {
       isLive: false,
       syncedAt: null,
     },
-    geminiApiKey: '',
     medicalProfile: {
       fullName: '',
       bloodType: 'O+',
@@ -59,7 +66,7 @@ function loadState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaultState();
     const parsed = JSON.parse(raw);
-    if (parsed.schemaVersion !== 4) return defaultState();
+    if (parsed.schemaVersion !== 5) return defaultState();
     const base = defaultState();
     const validLang = LANGUAGES[parsed.lang] ? parsed.lang : base.lang;
     return {
@@ -67,6 +74,8 @@ function loadState() {
       ...parsed,
       lang: validLang,
       countryCode: COUNTRIES[parsed.countryCode] ? parsed.countryCode : base.countryCode,
+      votedIds: Array.isArray(parsed.votedIds) ? parsed.votedIds : [],
+      flaggedIds: Array.isArray(parsed.flaggedIds) ? parsed.flaggedIds : [],
       weather: { ...base.weather, ...(parsed.weather || {}) },
       medicalProfile: { ...base.medicalProfile, ...(parsed.medicalProfile || {}) },
     };
@@ -108,7 +117,7 @@ function persist() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        schemaVersion: 4,
+        schemaVersion: 5,
         lang: state.lang,
         countryCode: state.countryCode,
         customLocation: state.customLocation,
@@ -131,7 +140,7 @@ export async function hydrateFromServerIfAvailable() {
     const remote = await res.json();
     if (
       remote &&
-      remote.schemaVersion === 4 &&
+      remote.schemaVersion === 5 &&
       Array.isArray(remote.markers) &&
       remote.markers.length > 0
     ) {
@@ -159,6 +168,34 @@ export function setState(updater) {
   state = { ...state, ...patch };
   persist();
   listeners.forEach((fn) => fn(state));
+}
+
+export function confirmMarkerOnce(markerId) {
+  if (state.votedIds.includes(markerId)) return false;
+  setState((prev) => ({
+    votedIds: [...prev.votedIds, markerId],
+    markers: prev.markers.map((m) =>
+      m.id === markerId ? { ...m, confirmations: (m.confirmations || 0) + 1 } : m
+    ),
+  }));
+  return true;
+}
+
+export function flagMarkerOnce(markerId) {
+  if (state.flaggedIds.includes(markerId)) return false;
+  setState((prev) => ({
+    flaggedIds: [...prev.flaggedIds, markerId],
+    markers: prev.markers.map((m) => {
+      if (m.id !== markerId) return m;
+      const nextFlags = (m.flags || 0) + 1;
+      return {
+        ...m,
+        flags: nextFlags,
+        status: nextFlags >= 3 && !m.verifiedByResponder ? 'flagged' : m.status,
+      };
+    }),
+  }));
+  return true;
 }
 
 export async function syncActiveWeather() {
@@ -223,9 +260,12 @@ export function applyCustomLocation(place) {
 }
 
 export function resetDemoData() {
-  const preservedKey = state.geminiApiKey || '';
+  const preservedUnlock = state.responderUnlocked;
   localStorage.removeItem(STORAGE_KEY);
-  state = { ...defaultState(), geminiApiKey: preservedKey };
+  state = {
+    ...defaultState(),
+    responderUnlocked: preservedUnlock,
+  };
   persist();
   listeners.forEach((fn) => fn(state));
   syncActiveWeather();

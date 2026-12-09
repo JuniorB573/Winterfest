@@ -1,11 +1,9 @@
-import { askGemini } from '../aiAssistant.js';
-import { COUNTRIES, LANGUAGES, formatTemp } from '../countries.js';
+import { formatTemp } from '../countries.js';
 import { FIRST_AID_GUIDES } from '../data.js';
 import { computeWindChill, getState, loc, setState, syncActiveWeather, t } from '../store.js';
 import { escapeHtml, openModal, showToast } from '../ui.js';
 
 let activeChecklistTab = 'home';
-let lastAiAnswer = '';
 
 function windChillRisk(wc) {
   if (wc <= -28) {
@@ -139,22 +137,6 @@ export function renderPrepView(container) {
             <input id="new-cl-input" class="form-control" type="text" placeholder="${escapeHtml(t('prepAddPlaceholder'))}" required />
             <button class="btn btn--primary" type="submit">${escapeHtml(t('prepAddBtn'))}</button>
           </form>
-        </div>
-
-        <div class="card stack-sm">
-          <div class="row-between">
-            <h2 style="margin:0;font-size:1.1rem;">${escapeHtml(t('aiCardTitle'))}</h2>
-          </div>
-          <p class="muted" style="margin:0;font-size:0.82rem;">${escapeHtml(t('aiCardDesc'))}</p>
-          <form id="ai-key-form" class="row-between">
-            <input id="ai-key-input" class="form-control mono" type="password" value="${escapeHtml(state.geminiApiKey || '')}" placeholder="${escapeHtml(t('aiKeyPlaceholder'))}" />
-            <button class="btn btn--ghost btn--sm nowrap" type="submit">${escapeHtml(t('aiSaveKeyBtn'))}</button>
-          </form>
-          <form id="ai-ask-form" class="row-between">
-            <input id="ai-prompt-input" class="form-control" type="text" placeholder="${escapeHtml(t('aiPromptPlaceholder'))}" required />
-            <button class="btn btn--primary btn--sm nowrap" type="submit">${escapeHtml(t('aiAskBtn'))}</button>
-          </form>
-          <div id="ai-response-box" class="card" style="background:var(--bg);padding:10px;font-size:0.86rem;white-space:pre-wrap;${lastAiAnswer ? '' : 'display:none;'}">${escapeHtml(lastAiAnswer)}</div>
         </div>
       </section>
 
@@ -314,49 +296,5 @@ export function renderPrepView(container) {
       const guide = FIRST_AID_GUIDES.find((g) => g.id === btn.getAttribute('data-guide-id'));
       if (guide) openFirstAidModal(guide);
     });
-  });
-
-  // Gemini AI Key & Prompt handlers
-  container.querySelector('#ai-key-form')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const key = container.querySelector('#ai-key-input').value.trim();
-    setState({ geminiApiKey: key });
-    showToast(t('aiKeySavedToast'));
-  });
-
-  container.querySelector('#ai-ask-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const s = getState();
-    if (!s.geminiApiKey) {
-      showToast(t('aiNeedKeyToast'));
-      return;
-    }
-    const prompt = container.querySelector('#ai-prompt-input').value.trim();
-    if (!prompt) return;
-    const respBox = container.querySelector('#ai-response-box');
-    respBox.style.display = 'block';
-    respBox.textContent = t('aiThinking');
-
-    const country = COUNTRIES[s.countryCode] || COUNTRIES.CA;
-    const langObj = LANGUAGES[s.lang] || LANGUAGES['en-CA'];
-    try {
-      const answer = await askGemini({
-        apiKey: s.geminiApiKey,
-        prompt,
-        context: {
-          langName: langObj.label,
-          countryName: loc(country.name),
-          countryCode: country.code,
-          city: s.customLocation?.city || country.mapProfile?.city || 'Local',
-          tempC: s.weather.tempC,
-          windKmh: s.weather.windKmh,
-          incidentSummary: s.markers.filter((m) => m.status !== 'resolved').length,
-        },
-      });
-      lastAiAnswer = answer;
-      respBox.textContent = answer;
-    } catch (err) {
-      respBox.textContent = `Error: ${err.message}`;
-    }
   });
 }

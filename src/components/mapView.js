@@ -1,7 +1,15 @@
 import { COUNTRIES } from '../countries.js';
 import { MARKER_TYPES } from '../data.js';
-import { getActiveCenter, getState, loc, setState, t } from '../store.js';
-import { escapeHtml, openModal, severityBadge, showToast, statusBadge } from '../ui.js';
+import {
+  confirmMarkerOnce,
+  flagMarkerOnce,
+  getActiveCenter,
+  getState,
+  loc,
+  setState,
+  t,
+} from '../store.js';
+import { escapeHtml, openModal, severityBadge, showToast, statusBadge, trustBadge } from '../ui.js';
 
 let isPlacingPin = false;
 let zoomLevel = 1;
@@ -131,6 +139,8 @@ function openReportModal(coords = { x: 500, y: 320, lat: null, lng: null }) {
                 ]
               : undefined,
           confirmations: 1,
+          flags: 0,
+          verifiedByResponder: false,
           updatedAt: { en: 'Just now', fr: "À l'instant" },
           assignedUnit: null,
         };
@@ -325,12 +335,14 @@ export function renderMapView(container) {
     : profile.coords;
 
   const visibleMarkers = state.markers.filter((m) => {
-    if (state.mapFilter === 'all') return m.status !== 'resolved';
-    return m.type === state.mapFilter && m.status !== 'resolved';
+    if (m.status === 'resolved' || m.status === 'flagged') return false;
+    if (state.mapFilter === 'all') return true;
+    return m.type === state.mapFilter;
   });
 
-  const selected =
-    state.markers.find((m) => m.id === state.selectedMarkerId) || visibleMarkers[0] || null;
+  const selected = state.selectedMarkerId
+    ? visibleMarkers.find((m) => m.id === state.selectedMarkerId) || null
+    : null;
 
   const filterButtons = [
     { id: 'all', label: t('filterAll'), icon: '🌐' },
@@ -343,8 +355,10 @@ export function renderMapView(container) {
     .map((f) => {
       const count =
         f.id === 'all'
-          ? state.markers.filter((m) => m.status !== 'resolved').length
-          : state.markers.filter((m) => m.type === f.id && m.status !== 'resolved').length;
+          ? state.markers.filter((m) => m.status !== 'resolved' && m.status !== 'flagged').length
+          : state.markers.filter(
+              (m) => m.type === f.id && m.status !== 'resolved' && m.status !== 'flagged'
+            ).length;
       return `
         <button class="chip ${state.mapFilter === f.id ? 'is-active' : ''}" data-filter="${f.id}" type="button">
           <span>${f.icon}</span>
@@ -375,6 +389,8 @@ export function renderMapView(container) {
     .join('');
 
   const selectedMeta = selected ? MARKER_TYPES[selected.type] || MARKER_TYPES.ice : null;
+  const hasVotedSelected = selected ? state.votedIds.includes(selected.id) : false;
+  const hasFlaggedSelected = selected ? state.flaggedIds.includes(selected.id) : false;
 
   container.innerHTML = `
     <div class="section-header">
@@ -462,6 +478,7 @@ export function renderMapView(container) {
                 <div class="row-wrap" style="margin-bottom:5px;">
                   <span class="badge ${selectedMeta.badgeClass}">${selectedMeta.icon} ${escapeHtml(loc(selectedMeta.label))}</span>
                   ${statusBadge(selected.status)}
+                  ${trustBadge(selected)}
                 </div>
                 <h3 style="margin:0;font-size:1.02rem;">${escapeHtml(loc(selected.title))}</h3>
                 <div class="muted" style="font-size:0.8rem;margin-top:2px;">${escapeHtml(loc(selected.zone))} • ${escapeHtml(loc(selected.updatedAt))}</div>
@@ -475,10 +492,27 @@ export function renderMapView(container) {
                 ? `<div style="font-size:0.82rem;margin-bottom:8px;">${escapeHtml(t('assignedUnitLabel'))} <strong>${escapeHtml(selected.assignedUnit)}</strong></div>`
                 : ''
             }
-            <div class="row-between" style="margin-top:10px;">
-              <button id="btn-confirm-marker" class="btn btn--ghost btn--sm" type="button">
-                ${escapeHtml(t('confirmBtn', { n: selected.confirmations }))}
-              </button>
+            <div class="row-between" style="margin-top:10px;flex-wrap:wrap;">
+              <div class="row-wrap">
+                <button id="btn-confirm-marker" class="btn btn--ghost btn--sm" type="button" ${hasVotedSelected ? 'disabled' : ''}>
+                  ${escapeHtml(
+                    hasVotedSelected
+                      ? t('confirmedLabel', { n: selected.confirmations })
+                      : t('confirmBtn', { n: selected.confirmations })
+                  )}
+                </button>
+                ${
+                  !selected.verifiedByResponder
+                    ? `<button id="btn-flag-marker" class="btn btn--ghost btn--sm" type="button" ${hasFlaggedSelected ? 'disabled' : ''}>
+                         ${escapeHtml(
+                           hasFlaggedSelected
+                             ? t('flaggedLabel', { n: selected.flags || 0 })
+                             : t('flagBtn', { n: selected.flags || 0 })
+                         )}
+                       </button>`
+                    : ''
+                }
+              </div>
               ${
                 selected.type === 'shelter'
                   ? `<div class="row-wrap">
@@ -611,12 +645,14 @@ export function renderMapView(container) {
 
   container.querySelector('#btn-confirm-marker')?.addEventListener('click', () => {
     if (!selected) return;
-    setState((prev) => ({
-      markers: prev.markers.map((m) =>
-        m.id === selected.id ? { ...m, confirmations: m.confirmations + 1 } : m
-      ),
-    }));
-    showToast(t('toastConfirmed'));
+    const ok = confirmMarkerOnce(selected.id);
+    showToast(ok ? t('toastConfirmed') : t('toastAlreadyConfirmed'));
+  });
+
+  container.querySelector('#btn-flag-marker')?.addEventListener('click', () => {
+    if (!selected) return;
+    const ok = flagMarkerOnce(selected.id);
+    showToast(ok ? t('toastFlagged') : t('toastAlreadyFlagged'));
   });
 
   container.querySelector('#btn-shelter-dec')?.addEventListener('click', () => {

@@ -8,7 +8,7 @@ Adaptable, real-time, and offline-ready winter emergency platform built to help 
 - **Worldwide City & Country Adaptation**: Search any city globally (Open-Meteo Geocoding) or pick/auto-detect countries (`CA`, `US`, `GB`, `FR`, `BE`, `CH`, `INTL`) to adapt map coordinates, local emergency hotlines (`911`, `112`, `15`, `18`, `999`, `144`, `1414`), and temperature units (`°F` / `°C`).
 - **Country-Matched Regional Languages**: Automatically selects the country's default regional language while letting users switch anytime across `en-CA`, `fr-CA`, `en-US`, `en-GB`, `fr-FR`, `fr-BE`, `nl-BE`, `de-CH`, `fr-CH`, and `it-CH`.
 - **Live Weather + Precision Controls**: Automatically syncs live temperature and wind speed via Open-Meteo (no key needed), with manual sliders and `−1` / `+1` step buttons for wind-chill simulation and shelter headcount.
-- **Optional Gemini AI Winter Advisor**: Paste your own Gemini API key locally in the browser (`localStorage` only, never committed) for AI winter safety advice and AI Responder Dispatch Briefings.
+- **Anti-Abuse Verification & Responder Lock**: 1 confirmation/flag limit per device, community/responder trust badges, smartphone-ready responsive layout, PWA offline caching (`sw.js`), and Responders HQ access code protection (default responder access code: `1120`).
 - **Preparedness, Mutual Aid & SOS**: 72h survival checklists, offline first-aid protocols, community neighbor matching, priority dispatch HQ, and country-aware SOS modal.
 
 ## Run Locally
