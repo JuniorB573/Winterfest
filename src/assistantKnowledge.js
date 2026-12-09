@@ -1,6 +1,6 @@
 /**
  * Pre-trained local Q&A knowledge base for NordSecours features +
- * optional Cloudflare Worker AI proxy integration (API keys live ONLY in Cloudflare Secrets).
+ * optional Cloudflare Worker backend (set DEFAULT_CLOUDFLARE_WORKER_URL below).
  */
 
 export const DEFAULT_CLOUDFLARE_WORKER_URL = '';
@@ -166,7 +166,7 @@ export const ASSISTANT_FAQ = [
     },
     keywords: [
       'fictif', 'fictive', 'reel', 'reelle', 'donnee', 'donnees', 'data',
-      'stockage', 'sauvegarde', 'localstorage', 'serveur', 'cloudflare', 'worker',
+      'stockage', 'sauvegarde', 'localstorage', 'serveur',
     ],
     question: {
       fr: 'Les données sont-elles fictives et où sont-elles stockées ?',
@@ -228,8 +228,8 @@ export function answerFromKnowledge(question, lang = 'fr') {
     : 'I am trained on all NordSecours features: Real & offline map, Reporting & anti-fake verification (👍/🚩/🛡️), Shelters (−1/+1), Responders HQ, Country/City/Language switching, SOS & Medical ID, Preparedness, and Community Aid. Tap a quick topic above or clarify your question!';
 }
 
-export async function askAssistant({ question, lang, workerUrl, context }) {
-  const endpoint = String(workerUrl || DEFAULT_CLOUDFLARE_WORKER_URL || '').trim();
+export async function askAssistant({ question, lang, context }) {
+  const endpoint = String(DEFAULT_CLOUDFLARE_WORKER_URL || '').trim();
   if (endpoint && navigator.onLine !== false) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);

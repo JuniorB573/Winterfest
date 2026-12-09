@@ -24,12 +24,14 @@ import { renderCommunityView } from './components/communityView.js';
 import { renderRespondersView } from './components/respondersView.js';
 import { openSosModal } from './components/sosModal.js';
 import { renderAssistantWidget } from './components/assistantWidget.js';
+import { initSpeechDelegation } from './speech.js';
 import { closeModal, escapeHtml, openModal, showToast } from './ui.js';
 
 const mainContent = document.getElementById('main-content');
 const alertBanner = document.getElementById('alert-banner');
 const alertBannerBadge = document.getElementById('alert-banner-badge');
 const alertBannerText = document.getElementById('alert-banner-text');
+const alertBannerListen = document.getElementById('alert-banner-listen');
 const brandSubtitle = document.getElementById('brand-subtitle');
 const weatherPill = document.getElementById('btn-weather-pill');
 const themeBtn = document.getElementById('btn-theme-toggle');
@@ -248,9 +250,18 @@ function render() {
 
   // Banner
   if (alertBanner && alertBannerText && alertBannerBadge) {
+    const bannerMsg = state.customBannerText || t('defaultBanner');
     alertBanner.classList.toggle('is-hidden', !state.bannerVisible);
     alertBannerBadge.textContent = t('alertBadge');
-    alertBannerText.textContent = state.customBannerText || t('defaultBanner');
+    alertBannerText.textContent = bannerMsg;
+    if (alertBannerListen) {
+      alertBannerListen.setAttribute('data-speak-text', `${t('alertBadge')}. ${bannerMsg}`);
+      alertBannerListen.setAttribute('data-label-play', t('listenBtn'));
+      alertBannerListen.setAttribute('data-label-stop', t('stopListenBtn'));
+      if (!alertBannerListen.classList.contains('is-speaking')) {
+        alertBannerListen.textContent = `🔊 ${t('listenBtn')}`;
+      }
+    }
   }
 
   // Weather Pill
@@ -305,6 +316,11 @@ sosBtn?.addEventListener('click', openSosModal);
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeModal();
+});
+
+initSpeechDelegation({
+  getLang: () => getState().lang,
+  onUnavailable: () => showToast(t('toastSpeechUnsupported')),
 });
 
 subscribe(render);

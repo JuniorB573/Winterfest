@@ -1,9 +1,21 @@
 import { formatTemp } from '../countries.js';
 import { FIRST_AID_GUIDES } from '../data.js';
+import { listenButtonHtml } from '../speech.js';
 import { computeWindChill, getState, loc, setState, syncActiveWeather, t } from '../store.js';
 import { escapeHtml, openModal, showToast } from '../ui.js';
 
 let activeChecklistTab = 'home';
+
+function windChillSpeechText(tempC, windKmh, wc, risk, countryCode) {
+  return [
+    t('windChillTitle'),
+    `${t('outsideTemp')} ${formatTemp(tempC, countryCode)}`,
+    `${t('windSpeed')} ${windKmh} km/h`,
+    `${t('feelsLike')} ${formatTemp(wc, countryCode)}`,
+    risk.label,
+    risk.advice,
+  ].join('. ');
+}
 
 function windChillRisk(wc) {
   if (wc <= -28) {
@@ -28,13 +40,29 @@ function windChillRisk(wc) {
 }
 
 function openFirstAidModal(guide) {
+  const fullSpeechText = [
+    loc(guide.title),
+    loc(guide.urgency),
+    loc(guide.summary),
+    `${t('doStepsTitle')}: ${guide.steps.map((s) => loc(s)).join('. ')}`,
+    `${t('dontStepsTitle')}: ${guide.donts.map((d) => loc(d)).join('. ')}`,
+  ].join('. ');
+
   openModal({
     title: `${t('protocolPrefix')} ${loc(guide.title)}`,
     bodyHtml: `
       <div class="stack-md">
-        <div class="row-wrap">
-          <span class="badge ${guide.badgeClass}">${escapeHtml(loc(guide.urgency))}</span>
-          <span class="muted" style="font-size:0.86rem;">${escapeHtml(t('offlineBadge'))}</span>
+        <div class="row-between" style="flex-wrap:wrap;">
+          <div class="row-wrap">
+            <span class="badge ${guide.badgeClass}">${escapeHtml(loc(guide.urgency))}</span>
+            <span class="muted" style="font-size:0.86rem;">${escapeHtml(t('offlineBadge'))}</span>
+          </div>
+          ${listenButtonHtml({
+            id: `aid-modal-${guide.id}`,
+            text: fullSpeechText,
+            playLabel: t('listenBtn'),
+            stopLabel: t('stopListenBtn'),
+          })}
         </div>
         <p style="margin:0;font-weight:600;">${escapeHtml(loc(guide.summary))}</p>
         <div class="card" style="background:var(--success-soft);border-color:transparent;">
@@ -101,9 +129,18 @@ export function renderPrepView(container) {
         <span class="badge ${g.badgeClass}">${escapeHtml(loc(g.urgency))}</span>
       </div>
       <p class="muted" style="margin:0;font-size:0.88rem;">${escapeHtml(loc(g.summary))}</p>
-      <button class="btn btn--ghost btn--sm" data-guide-id="${escapeHtml(g.id)}" type="button">
-        ${escapeHtml(t('viewProtocolBtn'))}
-      </button>
+      <div class="row-between" style="flex-wrap:wrap;">
+        <button class="btn btn--ghost btn--sm" data-guide-id="${escapeHtml(g.id)}" type="button">
+          ${escapeHtml(t('viewProtocolBtn'))}
+        </button>
+        ${listenButtonHtml({
+          id: `aid-card-${g.id}`,
+          text: `${loc(g.title)}. ${loc(g.urgency)}. ${loc(g.summary)}`,
+          playLabel: t('listenBtn'),
+          stopLabel: t('stopListenBtn'),
+          compact: true,
+        })}
+      </div>
     </article>
   `
   ).join('');
@@ -150,6 +187,12 @@ export function renderPrepView(container) {
               </span>
             </div>
             <div class="row-wrap">
+              ${listenButtonHtml({
+                id: 'prep-windchill',
+                text: windChillSpeechText(state.weather.tempC, state.weather.windKmh, wc, risk, state.countryCode),
+                playLabel: t('listenBtn'),
+                stopLabel: t('stopListenBtn'),
+              })}
               <button id="btn-sync-weather" class="btn btn--ghost btn--sm" type="button">${escapeHtml(t('weatherSyncBtn'))}</button>
               <span id="wc-badge" class="badge ${risk.badge}">${escapeHtml(t('feelsLike'))} ${escapeHtml(formatTemp(wc, state.countryCode))}</span>
             </div>
@@ -263,6 +306,11 @@ export function renderPrepView(container) {
     badge.textContent = `${t('feelsLike')} ${formatTemp(nextWc, countryCode)}`;
     container.querySelector('#wc-risk-label').textContent = nextRisk.label;
     container.querySelector('#wc-risk-advice').textContent = nextRisk.advice;
+    const wcListenBtn = container.querySelector('[data-speak-id="prep-windchill"]');
+    wcListenBtn?.setAttribute(
+      'data-speak-text',
+      windChillSpeechText(tempC, windKmh, nextWc, nextRisk, countryCode)
+    );
   };
   const commitWindChill = () => {
     setState((prev) => ({

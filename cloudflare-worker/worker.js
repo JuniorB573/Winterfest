@@ -3,7 +3,7 @@
  * Holds your API key securely in Cloudflare Worker Secrets (never exposed to clients).
  *
  * Supported backends:
- *  - Gemini API: set secret AI_API_KEY (and optional var AI_PROVIDER="gemini")
+ *  - Gemini API: set secret AI_API_KEY (auto-detected if key starts with "AIza", or set var AI_PROVIDER="gemini")
  *  - OpenAI-compatible API: set secret AI_API_KEY and var AI_PROVIDER="openai"
  *  - Cloudflare Workers AI (no external key): bind [ai] in wrangler.toml
  */
@@ -11,6 +11,7 @@
 const SYSTEM_PROMPT = `You are the official NordSecours Winterfest guide assistant.
 Answer concisely in the user's language (French or English) using ONLY verified NordSecours features:
 - Map & Reports: Uses real OpenStreetMap streets via Leaflet (free, no key) online, and falls back automatically to the built-in SVG Tactical Map offline (sw.js).
+- Map Search: Users can search any report, shelter, street, or city in the map search bar with fuzzy/similarity suggestions.
 - Reporting: Citizens click "+ Report on Map" then click the map to add Black ice, Power outage, Mutual aid, or Heated shelter pins (with optional max shelter capacity).
 - Anti-fake Verification: Max 1 confirmation (👍) and 1 false-report flag (🚩) per device. Trust badges: Unverified, Community Confirmed (3+ 👍), Verified by Responders (🛡️). Reports reaching 3 🚩 flags without official verification are auto-hidden.
 - Shelter Occupancy: Shelters with capacity show free beds and real-time −1 / +1 buttons.
@@ -18,6 +19,7 @@ Answer concisely in the user's language (French or English) using ONLY verified 
 - Country / City / Language: "Country" auto-detects or searches any city worldwide via Open-Meteo Geocoding, adapting emergency numbers (112, 911, 15, 18, 999...), °C/°F units, and default language. "Language" switches languages anytime.
 - Weather: Syncs live temperature & wind via Open-Meteo and calculates wind-chill risk.
 - SOS & Medical ID: Direct emergency numbers for the active country, GPS SMS builder, and 100% offline Medical ID stored in localStorage.
+- Voice Readout: "Listen / Écouter" buttons read alerts, map reports, wind chill, first aid protocols, mutual aid, SOS numbers/SMS, and chat replies aloud.
 - Data: Starts clean with 0 fictional incidents or shelters; only real user/responder entries appear.`;
 
 function corsHeaders(origin = '*') {

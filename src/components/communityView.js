@@ -1,3 +1,4 @@
+import { listenButtonHtml } from '../speech.js';
 import { getState, loc, setState, t } from '../store.js';
 import { escapeHtml, openModal, showToast } from '../ui.js';
 
@@ -128,6 +129,17 @@ export function renderCommunityView(container) {
         post.status === 'matched'
           ? `<span class="badge badge--info">${escapeHtml(t('aidMatchedBadge', { helper: post.helper }))}</span>`
           : '';
+      const postSpeechText = [
+        post.kind === 'request' ? t('aidKindRequest') : t('aidKindOffer'),
+        post.urgent ? t('aidUrgentBadge') : '',
+        loc(post.title),
+        loc(post.zone),
+        `${t('aidBy')} ${post.author}`,
+        loc(post.details),
+        post.status === 'matched' ? t('aidMatchedBadge', { helper: post.helper }) : '',
+      ]
+        .filter(Boolean)
+        .join('. ');
 
       return `
         <article class="card stack-sm">
@@ -140,13 +152,22 @@ export function renderCommunityView(container) {
           <p style="margin:4px 0;font-size:0.9rem;">${escapeHtml(loc(post.details))}</p>
           <div class="row-between" style="margin-top:auto;padding-top:6px;">
             <div>${matchedBadge}</div>
-            ${
-              post.status === 'open'
-                ? `<button class="btn btn--primary btn--sm" data-aid-respond="${escapeHtml(post.id)}" type="button">
-                     ${escapeHtml(post.kind === 'request' ? t('aidBtnHelp') : t('aidBtnContact'))}
-                   </button>`
-                : ''
-            }
+            <div class="row-wrap">
+              ${listenButtonHtml({
+                id: `aid-post-${post.id}`,
+                text: postSpeechText,
+                playLabel: t('listenBtn'),
+                stopLabel: t('stopListenBtn'),
+                compact: true,
+              })}
+              ${
+                post.status === 'open'
+                  ? `<button class="btn btn--primary btn--sm" data-aid-respond="${escapeHtml(post.id)}" type="button">
+                       ${escapeHtml(post.kind === 'request' ? t('aidBtnHelp') : t('aidBtnContact'))}
+                     </button>`
+                  : ''
+              }
+            </div>
           </div>
         </article>
       `;

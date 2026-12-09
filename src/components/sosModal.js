@@ -1,4 +1,5 @@
 import { COUNTRIES, formatTemp, guessCountryFromCoords } from '../countries.js';
+import { listenButtonHtml } from '../speech.js';
 import { getState, loc, setState, switchCountry, t } from '../store.js';
 import { escapeHtml, openModal, showToast } from '../ui.js';
 
@@ -36,9 +37,17 @@ export function openSosModal() {
         <div class="card" style="background:var(--danger-soft);border-color:transparent;">
           <div class="row-between" style="margin-bottom:8px;flex-wrap:wrap;">
             <strong>${escapeHtml(t('sosNumbersTitle'))}</strong>
-            <select id="sos-country-select" class="form-control" style="width:auto;padding:4px 8px;font-size:0.82rem;">
-              ${countryOptions}
-            </select>
+            <div class="row-wrap" style="gap:6px;">
+              ${listenButtonHtml({
+                id: 'sos-modal-listen',
+                text: country.numbers.map((n) => loc(n.label)).join('. '),
+                playLabel: t('listenBtn'),
+                stopLabel: t('stopListenBtn'),
+              })}
+              <select id="sos-country-select" class="form-control" style="width:auto;padding:4px 8px;font-size:0.82rem;">
+                ${countryOptions}
+              </select>
+            </div>
           </div>
           <div class="grid-2">${numbersHtml}</div>
         </div>
@@ -51,9 +60,17 @@ export function openSosModal() {
             )}</button>
           </div>
           <textarea id="sos-message-box" class="form-control mono" rows="3" readonly></textarea>
-          <button id="btn-copy-sos" class="btn btn--ghost btn--sm" type="button">${escapeHtml(
-            t('sosCopyBtn')
-          )}</button>
+          <div class="row-between" style="flex-wrap:wrap;">
+            <button id="btn-copy-sos" class="btn btn--ghost btn--sm" type="button">${escapeHtml(
+              t('sosCopyBtn')
+            )}</button>
+            ${listenButtonHtml({
+              id: 'sos-msg-listen',
+              text: '',
+              playLabel: t('listenBtn'),
+              stopLabel: t('stopListenBtn'),
+            })}
+          </div>
         </div>
 
         <form id="medical-id-form" class="card stack-sm">
@@ -113,7 +130,11 @@ export function openSosModal() {
       const defaultSector = state.customLocation
         ? `${state.customLocation.city} (${state.customLocation.lat.toFixed(4)}, ${state.customLocation.lon.toFixed(4)})`
         : t('sosNoGpsYet');
+      const syncMsgSpeech = () => {
+        root.querySelector('[data-speak-id="sos-msg-listen"]')?.setAttribute('data-speak-text', msgBox.value);
+      };
       msgBox.value = buildSosText(defaultSector);
+      syncMsgSpeech();
 
       root.querySelector('#sos-country-select')?.addEventListener('change', (e) => {
         const nextCode = e.target.value;
@@ -147,6 +168,7 @@ export function openSosModal() {
               return;
             }
             msgBox.value = buildSosText(`GPS ${lat.toFixed(5)}, ${lon.toFixed(5)}`);
+            syncMsgSpeech();
             showToast(t('toastGpsUpdated'));
           },
           () => {
@@ -178,6 +200,7 @@ export function openSosModal() {
           },
         });
         msgBox.value = buildSosText(defaultSector);
+        syncMsgSpeech();
         showToast(t('toastMedSaved'));
       });
     },

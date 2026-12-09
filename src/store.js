@@ -29,7 +29,7 @@ const defaultState = () => {
     checklists: structuredClone(INITIAL_CHECKLISTS),
     mutualAid: [],
     units: [],
-    assistantWorkerUrl: '',
+    assistantVoiceMode: false,
     weather: {
       tempC: 0,
       windKmh: 0,

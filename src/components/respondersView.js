@@ -1,5 +1,6 @@
 import { COUNTRIES } from '../countries.js';
 import { MARKER_TYPES } from '../data.js';
+import { listenButtonHtml } from '../speech.js';
 import { RESPONDER_DEMO_CODE, getState, loc, setState, t } from '../store.js';
 import { escapeHtml, severityBadge, showToast, statusBadge, trustBadge } from '../ui.js';
 
@@ -125,6 +126,13 @@ export function renderRespondersView(container) {
           </div>
 
           <div class="row-wrap">
+            ${listenButtonHtml({
+              id: `resp-inc-${inc.id}`,
+              text: `${loc(meta.label)}. ${loc(inc.title)}. ${loc(inc.zone)}. ${loc(inc.description)}`,
+              playLabel: t('listenBtn'),
+              stopLabel: t('stopListenBtn'),
+              compact: true,
+            })}
             <button class="btn btn--ghost btn--sm" data-view-on-map="${escapeHtml(inc.id)}" type="button">${escapeHtml(t('btnMap'))}</button>
             ${
               !inc.verifiedByResponder

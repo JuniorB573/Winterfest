@@ -1,6 +1,9 @@
 import { COUNTRIES } from '../countries.js';
 import { MARKER_TYPES } from '../data.js';
+import { searchLocations } from '../liveServices.js';
+import { listenButtonHtml } from '../speech.js';
 import {
+  applyCustomLocation,
   confirmMarkerOnce,
   flagMarkerOnce,
   getActiveCenter,
@@ -15,6 +18,79 @@ let isPlacingPin = false;
 let zoomLevel = 1;
 let pan = { x: 0, y: 0 };
 let leafletInstance = null;
+let searchDebounceTimer = null;
+let pendingFocusZoom = null;
+
+function normalizeSearch(str) {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function editDistance(a, b) {
+  const m = a.length;
+  const n = b.length;
+  if (!m) return n;
+  if (!n) return m;
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+    }
+  }
+  return dp[m][n];
+}
+
+function similarityScore(query, haystack) {
+  const q = normalizeSearch(query);
+  const h = normalizeSearch(haystack);
+  if (!q || !h) return 0;
+  if (h.includes(q)) return 100 + (h.startsWith(q) ? 20 : 0);
+
+  const qWords = q.split(' ').filter((w) => w.length >= 2);
+  const hWords = h.split(' ').filter((w) => w.length >= 2);
+  let score = 0;
+  for (const qw of qWords) {
+    let bestWord = 0;
+    for (const hw of hWords) {
+      if (hw.includes(qw)) {
+        bestWord = Math.max(bestWord, 45);
+      } else if (qw.length >= 3 && hw.length >= 3) {
+        const dist = editDistance(qw, hw.slice(0, Math.max(qw.length, hw.length)));
+        const maxLen = Math.max(qw.length, hw.length);
+        const ratio = 1 - dist / maxLen;
+        if (ratio >= 0.55) {
+          bestWord = Math.max(bestWord, Math.round(ratio * 40));
+        }
+      }
+    }
+    score += bestWord;
+  }
+  return score;
+}
+
+function findSimilarMarkers(query, markers) {
+  const q = normalizeSearch(query);
+  if (!q) return [];
+  return markers
+    .filter((m) => m.status !== 'resolved' && m.status !== 'flagged')
+    .map((m) => {
+      const meta = MARKER_TYPES[m.type] || MARKER_TYPES.ice;
+      const text = `${loc(m.title)} ${loc(m.zone)} ${loc(m.description)} ${loc(meta.label)}`;
+      return { marker: m, score: similarityScore(q, text) };
+    })
+    .filter((entry) => entry.score >= 22)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 5)
+    .map((entry) => entry.marker);
+}
 
 function markerToLatLng(marker, center) {
   if (typeof marker.lat === 'number' && typeof marker.lng === 'number') {
@@ -271,7 +347,9 @@ function mountLeafletMap(container, visibleMarkers, selectedId, state, center) {
   }
 
   const L = window.L;
-  const map = L.map(mapEl, { zoomControl: false }).setView(center, 12);
+  const focusView = pendingFocusZoom || { center, zoom: 12 };
+  pendingFocusZoom = null;
+  const map = L.map(mapEl, { zoomControl: false }).setView(focusView.center, focusView.zoom);
   leafletInstance = map;
 
   const tileUrl = state.polarTheme
@@ -385,6 +463,23 @@ export function renderMapView(container) {
   const hasVotedSelected = selected ? state.votedIds.includes(selected.id) : false;
   const hasFlaggedSelected = selected ? state.flaggedIds.includes(selected.id) : false;
 
+  const selectedSpeechText = selected
+    ? [
+        loc(selectedMeta.label),
+        loc(selected.title),
+        loc(selected.zone),
+        loc(selected.description),
+        selected.type === 'shelter' && selected.capacityMax
+          ? `${t('shelterOccupancy')}: ${selected.capacityUsed} / ${selected.capacityMax}, ${t('spotsFree', {
+              n: Math.max(0, selected.capacityMax - selected.capacityUsed),
+            })}`
+          : '',
+        selected.assignedUnit ? `${t('assignedUnitLabel')} ${selected.assignedUnit}` : '',
+      ]
+        .filter(Boolean)
+        .join('. ')
+    : '';
+
   container.innerHTML = `
     <div class="section-header">
       <div>
@@ -396,6 +491,14 @@ export function renderMapView(container) {
           ${escapeHtml(isPlacingPin ? t('btnPlacingPin') : t('btnPlacePin'))}
         </button>
       </div>
+    </div>
+
+    <div class="map-search card" id="map-search-box">
+      <form id="map-search-form" class="map-search__form" autocomplete="off">
+        <input id="map-search-input" class="form-control" type="search" placeholder="${escapeHtml(t('mapSearchPlaceholder'))}" aria-label="${escapeHtml(t('mapSearchPlaceholder'))}" />
+        <button class="btn btn--primary btn--sm nowrap" type="submit">🔍 ${escapeHtml(t('mapSearchBtn'))}</button>
+      </form>
+      <div id="map-search-dropdown" class="map-search__dropdown" style="display:none;"></div>
     </div>
 
     <div class="map-workspace">
@@ -473,7 +576,15 @@ export function renderMapView(container) {
                 <h3 style="margin:0;font-size:1.02rem;">${escapeHtml(loc(selected.title))}</h3>
                 <div class="muted" style="font-size:0.8rem;margin-top:2px;">${escapeHtml(loc(selected.zone))} • ${escapeHtml(loc(selected.updatedAt))}</div>
               </div>
-              <button id="btn-close-inspector" class="btn btn--ghost btn--sm" type="button" aria-label="Close">✕</button>
+              <div class="row-wrap" style="gap:4px;">
+                ${listenButtonHtml({
+                  id: `marker-${selected.id}`,
+                  text: selectedSpeechText,
+                  playLabel: t('listenBtn'),
+                  stopLabel: t('stopListenBtn'),
+                })}
+                <button id="btn-close-inspector" class="btn btn--ghost btn--sm" type="button" aria-label="Close">✕</button>
+              </div>
             </div>
             <p style="font-size:0.88rem;margin:10px 0;">${escapeHtml(loc(selected.description))}</p>
             ${renderShelterStats(selected)}
@@ -523,6 +634,126 @@ export function renderMapView(container) {
   if (effectiveMode === 'real') {
     mountLeafletMap(container, visibleMarkers, selected?.id, state, center);
   }
+
+  // Fuzzy location & marker search
+  const searchInput = container.querySelector('#map-search-input');
+  const searchDropdown = container.querySelector('#map-search-dropdown');
+  const searchForm = container.querySelector('#map-search-form');
+  let latestPlaceResults = [];
+
+  const focusMarker = (marker) => {
+    const coords = markerToLatLng(marker, center);
+    pendingFocusZoom = { center: coords, zoom: 15 };
+    zoomLevel = 1.35;
+    pan = { x: Math.round(500 - marker.x * 1.35), y: Math.round(320 - marker.y * 1.35) };
+    if (searchDropdown) searchDropdown.style.display = 'none';
+    setState({ selectedMarkerId: marker.id, mapFilter: 'all' });
+  };
+
+  const focusPlace = (place) => {
+    pendingFocusZoom = { center: [place.lat, place.lon], zoom: 13 };
+    if (searchDropdown) searchDropdown.style.display = 'none';
+    applyCustomLocation(place);
+    showToast(t('mapSearchMovedToast', { place: place.name }));
+  };
+
+  const renderSearchSuggestions = (query, remotePlaces = []) => {
+    if (!searchDropdown) return;
+    const clean = query.trim();
+    if (!clean) {
+      searchDropdown.style.display = 'none';
+      searchDropdown.innerHTML = '';
+      return;
+    }
+
+    const pinMatches = findSimilarMarkers(clean, getState().markers);
+    latestPlaceResults = remotePlaces;
+
+    if (!pinMatches.length && !remotePlaces.length) {
+      searchDropdown.innerHTML = `<div class="muted" style="padding:10px 12px;font-size:0.84rem;">${escapeHtml(t('mapSearchEmpty'))}</div>`;
+      searchDropdown.style.display = 'block';
+      return;
+    }
+
+    let html = '';
+    if (pinMatches.length) {
+      html += `<div class="map-search__group">${escapeHtml(t('mapSearchGroupPins'))}</div>`;
+      html += pinMatches
+        .map((m) => {
+          const meta = MARKER_TYPES[m.type] || MARKER_TYPES.ice;
+          return `
+            <button type="button" class="map-search__item" data-jump-marker="${escapeHtml(m.id)}">
+              <span>${meta.icon} <strong>${escapeHtml(loc(m.title))}</strong></span>
+              <span class="muted" style="font-size:0.78rem;">${escapeHtml(loc(m.zone))}</span>
+            </button>
+          `;
+        })
+        .join('');
+    }
+
+    if (remotePlaces.length) {
+      html += `<div class="map-search__group">${escapeHtml(t('mapSearchGroupPlaces'))}</div>`;
+      html += remotePlaces
+        .map(
+          (p, idx) => `
+          <button type="button" class="map-search__item" data-jump-place="${idx}">
+            <span>📍 <strong>${escapeHtml(p.name)}</strong>${p.admin1 ? `, ${escapeHtml(p.admin1)}` : ''}</span>
+            <span class="badge badge--neutral">${escapeHtml(p.country || p.countryCode)}</span>
+          </button>
+        `
+        )
+        .join('');
+    }
+
+    searchDropdown.innerHTML = html;
+    searchDropdown.style.display = 'block';
+
+    searchDropdown.querySelectorAll('[data-jump-marker]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-jump-marker');
+        const target = getState().markers.find((m) => m.id === id);
+        if (target) focusMarker(target);
+      });
+    });
+
+    searchDropdown.querySelectorAll('[data-jump-place]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const place = latestPlaceResults[Number(btn.getAttribute('data-jump-place'))];
+        if (place) focusPlace(place);
+      });
+    });
+  };
+
+  searchInput?.addEventListener('input', () => {
+    const q = searchInput.value;
+    clearTimeout(searchDebounceTimer);
+    renderSearchSuggestions(q, []);
+    if (q.trim().length >= 2 && navigator.onLine !== false) {
+      searchDebounceTimer = setTimeout(async () => {
+        const places = await searchLocations(q.trim(), getState().lang);
+        if (searchInput.value === q) {
+          renderSearchSuggestions(q, places);
+        }
+      }, 260);
+    }
+  });
+
+  searchForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const q = (searchInput?.value || '').trim();
+    if (!q) return;
+    const pinMatches = findSimilarMarkers(q, getState().markers);
+    if (pinMatches.length) {
+      focusMarker(pinMatches[0]);
+      return;
+    }
+    const places = await searchLocations(q, getState().lang);
+    if (places.length) {
+      focusPlace(places[0]);
+    } else {
+      renderSearchSuggestions(q, []);
+    }
+  });
 
   container.querySelectorAll('[data-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {

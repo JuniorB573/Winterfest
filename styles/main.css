@@ -977,10 +977,78 @@ textarea {
     width: calc(100vw - 24px);
     max-height: 70vh;
   }
-  .assistant-form .form-control,
-  .assistant-cfg .form-control {
+  .assistant-form .form-control {
     font-size: 16px;
   }
+}
+
+/* Listen / Voice Readout & Map Search */
+.btn-listen.is-speaking,
+.btn-icon--listen.is-speaking,
+.assistant-msg__speak.is-speaking {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.btn-icon--listen {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 8px;
+}
+
+.map-search {
+  position: relative;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  z-index: 560;
+}
+.map-search__form {
+  display: flex;
+  gap: 8px;
+}
+.map-search__dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-md);
+  max-height: 290px;
+  overflow-y: auto;
+  z-index: 580;
+}
+.map-search__group {
+  padding: 6px 12px 4px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.map-search__item {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  font-size: 0.86rem;
+}
+.map-search__item:hover {
+  background: var(--primary-soft);
+}
+.map-search__item:last-child {
+  border-bottom: none;
 }
 
 /* Floating AI Assistant Robot */
@@ -1035,11 +1103,6 @@ textarea {
   border-bottom: 1px solid var(--border);
   background: var(--bg);
 }
-.assistant-cfg {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
-}
 .assistant-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1089,6 +1152,18 @@ textarea {
   font-size: 0.83rem;
   line-height: 1.4;
   white-space: pre-wrap;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.assistant-msg__speak {
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  border-radius: 6px;
+  padding: 2px 5px;
+  font-size: 0.74rem;
+  cursor: pointer;
 }
 .assistant-msg--user .assistant-msg__bubble {
   background: var(--primary);

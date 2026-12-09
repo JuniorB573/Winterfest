@@ -10,7 +10,7 @@ Adaptable, real-time, and offline-ready winter emergency platform built to help 
 - **Live Weather + Precision Controls**: Automatically syncs live temperature and wind speed via Open-Meteo (no key needed), with manual sliders and `−1` / `+1` step buttons for wind-chill simulation and shelter headcount.
 - **Real Data First**: Starts with zero fictional incidents, shelters, teams, or alerts — every pin, shelter capacity, team, and mutual-aid post comes from real user or responder input.
 - **Anti-Abuse Verification & Responder Lock**: 1 confirmation/flag limit per device, community/responder trust badges, smartphone-ready responsive layout, PWA offline caching (`sw.js`), and Responders HQ access code protection (default responder access code: `1120`).
-- **Floating AI Guide + Cloudflare Worker**: Floating 🤖 assistant pre-trained on all NordSecours features (works offline with clickable FAQ chips) and ready to connect to the included `cloudflare-worker/` proxy so your API key stays protected in Cloudflare Secrets.
+- **Floating AI Guide & Voice Readout**: Floating 🤖 assistant pre-trained on all NordSecours features (works offline with clickable FAQ chips and built-in voice readout), plus `🔊 Listen` controls across alerts, map reports, wind chill, first aid, mutual aid, and SOS.
 - **Preparedness, Mutual Aid & SOS**: 72h survival checklists, offline first-aid protocols, community neighbor matching, priority dispatch HQ, and country-aware SOS modal.
 
 ## Run Locally
