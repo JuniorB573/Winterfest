@@ -15,6 +15,7 @@ import {
 import { escapeHtml, openModal, severityBadge, showToast, statusBadge, trustBadge } from '../ui.js';
 
 let isPlacingPin = false;
+let isSearchBandOpen = true;
 let zoomLevel = 1;
 let pan = { x: 0, y: 0 };
 let leafletInstance = null;
@@ -487,19 +488,31 @@ export function renderMapView(container) {
         <p class="section-desc">${escapeHtml(t('mapDesc'))}</p>
       </div>
       <div class="row-wrap">
+        ${
+          !isSearchBandOpen
+            ? `<button id="btn-open-search-band" class="btn btn--ghost" type="button" title="${escapeHtml(t('mapSearchBtn'))}">🔍 ${escapeHtml(t('mapSearchBtn'))}</button>`
+            : ''
+        }
         <button id="btn-place-pin" class="btn btn--primary" type="button">
           ${escapeHtml(isPlacingPin ? t('btnPlacingPin') : t('btnPlacePin'))}
         </button>
       </div>
     </div>
 
-    <div class="map-search card" id="map-search-box">
-      <form id="map-search-form" class="map-search__form" autocomplete="off">
-        <input id="map-search-input" class="form-control" type="search" placeholder="${escapeHtml(t('mapSearchPlaceholder'))}" aria-label="${escapeHtml(t('mapSearchPlaceholder'))}" />
-        <button class="btn btn--primary btn--sm nowrap" type="submit">🔍 ${escapeHtml(t('mapSearchBtn'))}</button>
-      </form>
-      <div id="map-search-dropdown" class="map-search__dropdown" style="display:none;"></div>
-    </div>
+    ${
+      isSearchBandOpen
+        ? `
+      <div class="map-search card" id="map-search-box">
+        <form id="map-search-form" class="map-search__form" autocomplete="off">
+          <input id="map-search-input" class="form-control" type="search" placeholder="${escapeHtml(t('mapSearchPlaceholder'))}" aria-label="${escapeHtml(t('mapSearchPlaceholder'))}" />
+          <button class="btn btn--primary btn--sm nowrap" type="submit">🔍 ${escapeHtml(t('mapSearchBtn'))}</button>
+          <button id="btn-close-search-band" class="btn btn--ghost btn--sm" type="button" aria-label="Close" title="Close">✕</button>
+        </form>
+        <div id="map-search-dropdown" class="map-search__dropdown" style="display:none;"></div>
+      </div>
+    `
+        : ''
+    }
 
     <div class="map-workspace">
       <aside class="map-sidebar">
@@ -520,6 +533,11 @@ export function renderMapView(container) {
           <div class="map-toolbar__group">
             <span class="badge badge--info" style="background:var(--bg-elevated);border:1px solid var(--border);padding:6px 10px;">
               ${country.flag} ${escapeHtml(activeCountryName)} • ${escapeHtml(activeCity)} (${escapeHtml(activeCoords)})
+              ${
+                state.customLocation
+                  ? `<button id="btn-clear-custom-loc" type="button" aria-label="Reset location" style="border:none;background:transparent;color:inherit;cursor:pointer;font-weight:800;padding:0 0 0 4px;">✕</button>`
+                  : ''
+              }
             </span>
             <button id="btn-toggle-mapmode" class="btn btn--ghost btn--sm" style="background:var(--bg-elevated)" type="button" ${!hasLeaflet || !isOnline ? 'disabled' : ''}>
               ${escapeHtml(effectiveMode === 'real' ? t('mapModeReal') : t('mapModeTactical'))}
@@ -670,14 +688,17 @@ export function renderMapView(container) {
     latestPlaceResults = remotePlaces;
 
     if (!pinMatches.length && !remotePlaces.length) {
-      searchDropdown.innerHTML = `<div class="muted" style="padding:10px 12px;font-size:0.84rem;">${escapeHtml(t('mapSearchEmpty'))}</div>`;
+      searchDropdown.innerHTML = `<div class="row-between muted" style="padding:8px 12px;font-size:0.84rem;"><span>${escapeHtml(t('mapSearchEmpty'))}</span><button type="button" class="btn btn--ghost btn--sm" data-close-dropdown="1" style="padding:1px 6px;" aria-label="Close">✕</button></div>`;
       searchDropdown.style.display = 'block';
+      searchDropdown.querySelector('[data-close-dropdown]')?.addEventListener('click', () => {
+        searchDropdown.style.display = 'none';
+      });
       return;
     }
 
     let html = '';
     if (pinMatches.length) {
-      html += `<div class="map-search__group">${escapeHtml(t('mapSearchGroupPins'))}</div>`;
+      html += `<div class="map-search__group row-between"><span>${escapeHtml(t('mapSearchGroupPins'))}</span><button type="button" class="btn btn--ghost btn--sm" data-close-dropdown="1" style="padding:1px 6px;" aria-label="Close">✕</button></div>`;
       html += pinMatches
         .map((m) => {
           const meta = MARKER_TYPES[m.type] || MARKER_TYPES.ice;
@@ -692,7 +713,7 @@ export function renderMapView(container) {
     }
 
     if (remotePlaces.length) {
-      html += `<div class="map-search__group">${escapeHtml(t('mapSearchGroupPlaces'))}</div>`;
+      html += `<div class="map-search__group row-between"><span>${escapeHtml(t('mapSearchGroupPlaces'))}</span>${!pinMatches.length ? '<button type="button" class="btn btn--ghost btn--sm" data-close-dropdown="1" style="padding:1px 6px;" aria-label="Close">✕</button>' : ''}</div>`;
       html += remotePlaces
         .map(
           (p, idx) => `
@@ -707,6 +728,12 @@ export function renderMapView(container) {
 
     searchDropdown.innerHTML = html;
     searchDropdown.style.display = 'block';
+
+    searchDropdown.querySelectorAll('[data-close-dropdown]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        searchDropdown.style.display = 'none';
+      });
+    });
 
     searchDropdown.querySelectorAll('[data-jump-marker]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -736,6 +763,22 @@ export function renderMapView(container) {
         }
       }, 260);
     }
+  });
+
+  container.querySelector('#btn-open-search-band')?.addEventListener('click', () => {
+    isSearchBandOpen = true;
+    renderMapView(container);
+    container.querySelector('#map-search-input')?.focus();
+  });
+
+  container.querySelector('#btn-close-search-band')?.addEventListener('click', () => {
+    isSearchBandOpen = false;
+    clearTimeout(searchDebounceTimer);
+    renderMapView(container);
+  });
+
+  container.querySelector('#btn-clear-custom-loc')?.addEventListener('click', () => {
+    setState({ customLocation: null });
   });
 
   searchForm?.addEventListener('submit', async (e) => {
