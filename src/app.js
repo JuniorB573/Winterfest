@@ -23,6 +23,7 @@ import { renderPrepView } from './components/prepView.js';
 import { renderCommunityView } from './components/communityView.js';
 import { renderRespondersView } from './components/respondersView.js';
 import { openSosModal } from './components/sosModal.js';
+import { renderAssistantWidget } from './components/assistantWidget.js';
 import { closeModal, escapeHtml, openModal, showToast } from './ui.js';
 
 const mainContent = document.getElementById('main-content');
@@ -273,6 +274,8 @@ function render() {
   else if (state.activeTab === 'prep') renderPrepView(mainContent);
   else if (state.activeTab === 'community') renderCommunityView(mainContent);
   else if (state.activeTab === 'responders') renderRespondersView(mainContent);
+
+  renderAssistantWidget();
 }
 
 // Navigation & Header bindings

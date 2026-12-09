@@ -110,7 +110,9 @@ export function openSosModal() {
         });
       };
 
-      const defaultSector = `${loc(country.sampleSector)} (${country.sampleCoords})`;
+      const defaultSector = state.customLocation
+        ? `${state.customLocation.city} (${state.customLocation.lat.toFixed(4)}, ${state.customLocation.lon.toFixed(4)})`
+        : t('sosNoGpsYet');
       msgBox.value = buildSosText(defaultSector);
 
       root.querySelector('#sos-country-select')?.addEventListener('change', (e) => {

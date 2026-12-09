@@ -143,21 +143,30 @@ export function renderRespondersView(container) {
     })
     .join('');
 
-  const unitsHtml = state.units
-    .map(
-      (u) => `
+  const unitsHtml = state.units.length
+    ? state.units
+        .map(
+          (u) => `
       <div class="card" style="padding:12px;">
         <div class="row-between">
           <strong>🚒 ${escapeHtml(u.name)}</strong>
-          <span class="badge ${u.statusKey === 'statusAvailable' ? 'badge--success' : 'badge--info'}">${escapeHtml(t(u.statusKey))}</span>
+          <div class="row-wrap">
+            <select class="form-control" data-unit-status="${escapeHtml(u.id)}" style="padding:4px 8px;font-size:0.78rem;width:auto;">
+              <option value="statusAvailable" ${u.statusKey === 'statusAvailable' ? 'selected' : ''}>${escapeHtml(t('statusAvailable'))}</option>
+              <option value="statusInIntervention" ${u.statusKey === 'statusInIntervention' ? 'selected' : ''}>${escapeHtml(t('statusInIntervention'))}</option>
+              <option value="statusDeployed" ${u.statusKey === 'statusDeployed' ? 'selected' : ''}>${escapeHtml(t('statusDeployed'))}</option>
+            </select>
+            <button class="btn btn--ghost btn--sm" data-remove-unit="${escapeHtml(u.id)}" type="button" aria-label="Remove">🗑️</button>
+          </div>
         </div>
         <div class="muted" style="font-size:0.82rem;margin-top:4px;">${escapeHtml(loc(u.type))} • ${escapeHtml(loc(u.zone))}</div>
       </div>
     `
-    )
-    .join('');
+        )
+        .join('')
+    : `<div class="card muted" style="font-size:0.88rem;">${escapeHtml(t('noUnitsYet'))}</div>`;
 
-  const currentBanner = state.customBannerText || t('defaultBanner');
+  const currentBanner = state.customBannerText || '';
 
   container.innerHTML = `
     <div class="section-header">
@@ -177,10 +186,17 @@ export function renderRespondersView(container) {
         <h2 style="margin:0;font-size:1.08rem;">${escapeHtml(t('broadcastTitle'))}</h2>
         <p class="muted" style="margin:0;font-size:0.84rem;">${escapeHtml(t('broadcastDesc'))}</p>
         <form id="broadcast-form" class="stack-sm">
-          <input id="broadcast-input" class="form-control" type="text" value="${escapeHtml(currentBanner)}" required />
+          <input id="broadcast-input" class="form-control" type="text" value="${escapeHtml(currentBanner)}" placeholder="${escapeHtml(t('broadcastPlaceholder'))}" required />
           <div class="row-between">
             <span class="muted" style="font-size:0.8rem;">${escapeHtml(t('broadcastState'))} ${escapeHtml(state.bannerVisible ? t('broadcastVisible') : t('broadcastHidden'))}</span>
-            <button class="btn btn--danger btn--sm" type="submit">${escapeHtml(t('broadcastBtn'))}</button>
+            <div class="row-wrap">
+              ${
+                state.bannerVisible
+                  ? `<button id="btn-clear-broadcast" class="btn btn--ghost btn--sm" type="button">${escapeHtml(t('broadcastClearBtn'))}</button>`
+                  : ''
+              }
+              <button class="btn btn--danger btn--sm" type="submit">${escapeHtml(t('broadcastBtn'))}</button>
+            </div>
           </div>
         </form>
       </section>
@@ -188,6 +204,16 @@ export function renderRespondersView(container) {
       <section class="stack-sm">
         <h2 style="margin:0;font-size:1.08rem;">${escapeHtml(t('fleetTitle'))}</h2>
         <div class="grid-2">${unitsHtml}</div>
+        <form id="add-unit-form" class="card stack-sm" style="padding:12px;">
+          <div class="grid-2">
+            <input id="unit-name-input" class="form-control" type="text" placeholder="${escapeHtml(t('unitNamePlaceholder'))}" required />
+            <input id="unit-role-input" class="form-control" type="text" placeholder="${escapeHtml(t('unitRolePlaceholder'))}" required />
+          </div>
+          <div class="row-between">
+            <input id="unit-zone-input" class="form-control" type="text" placeholder="${escapeHtml(t('unitSectorPlaceholder'))}" required />
+            <button class="btn btn--primary btn--sm nowrap" type="submit">${escapeHtml(t('unitAddBtn'))}</button>
+          </div>
+        </form>
       </section>
     </div>
 
@@ -196,7 +222,7 @@ export function renderRespondersView(container) {
         <h2 style="margin:0;font-size:1.12rem;">${escapeHtml(t('dispatchQueueTitle'))}</h2>
         <span class="badge badge--info">${escapeHtml(t('trackedReports', { n: incidents.length }))}</span>
       </div>
-      <div class="dispatch-list">${rowsHtml}</div>
+      <div class="dispatch-list">${rowsHtml || `<div class="muted">${escapeHtml(t('noIncidentsQueue'))}</div>`}</div>
     </section>
   `;
 
@@ -210,6 +236,51 @@ export function renderRespondersView(container) {
     if (!text) return;
     setState({ customBannerText: text, bannerVisible: true });
     showToast(t('toastBroadcastSent'));
+  });
+
+  container.querySelector('#btn-clear-broadcast')?.addEventListener('click', () => {
+    setState({ customBannerText: null, bannerVisible: false });
+  });
+
+  container.querySelector('#add-unit-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = container.querySelector('#unit-name-input').value.trim();
+    const type = container.querySelector('#unit-role-input').value.trim();
+    const zone = container.querySelector('#unit-zone-input').value.trim();
+    if (!name || !type || !zone) return;
+    setState((prev) => ({
+      units: [
+        ...prev.units,
+        {
+          id: 'u-' + Date.now(),
+          name,
+          type,
+          zone,
+          statusKey: 'statusAvailable',
+        },
+      ],
+    }));
+    showToast(t('toastUnitAdded'));
+  });
+
+  container.querySelectorAll('[data-unit-status]').forEach((select) => {
+    select.addEventListener('change', () => {
+      const id = select.getAttribute('data-unit-status');
+      const statusKey = select.value;
+      setState((prev) => ({
+        units: prev.units.map((u) => (u.id === id ? { ...u, statusKey } : u)),
+      }));
+    });
+  });
+
+  container.querySelectorAll('[data-remove-unit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-remove-unit');
+      setState((prev) => ({
+        units: prev.units.filter((u) => u.id !== id),
+      }));
+      showToast(t('toastUnitRemoved'));
+    });
   });
 
   container.querySelectorAll('[data-assign-unit]').forEach((select) => {

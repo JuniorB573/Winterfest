@@ -1,53 +1,38 @@
 import { COUNTRIES, LANGUAGES, detectCountryFromBrowser } from './countries.js';
-import {
-  INITIAL_MARKERS,
-  INITIAL_CHECKLISTS,
-  INITIAL_MUTUAL_AID,
-  RESPONDER_UNITS,
-} from './data.js';
+import { INITIAL_CHECKLISTS } from './data.js';
 import { createTranslator } from './i18n.js';
 import { fetchLiveWeather } from './liveServices.js';
 
-const STORAGE_KEY = 'nordsecours_winterfest_state_v5';
+const STORAGE_KEY = 'nordsecours_winterfest_state_v6';
 export const RESPONDER_DEMO_CODE = '1120';
-
-export function markersForCountry(countryCode) {
-  const country = COUNTRIES[countryCode] || COUNTRIES.INTL;
-  const source = country.mapProfile?.markers || INITIAL_MARKERS;
-  return structuredClone(source).map((m) => ({
-    flags: 0,
-    verifiedByResponder: m.type === 'responder' || m.id.endsWith('-1'),
-    ...m,
-  }));
-}
 
 const defaultState = () => {
   const countryCode = detectCountryFromBrowser();
   const country = COUNTRIES[countryCode] || COUNTRIES.CA;
-  const markers = markersForCountry(countryCode);
   return {
-    schemaVersion: 5,
+    schemaVersion: 6,
     lang: country.defaultLang || 'en-CA',
     countryCode,
     customLocation: null,
     mapMode: 'real',
     activeTab: 'map',
     polarTheme: false,
-    bannerVisible: true,
+    bannerVisible: false,
     customBannerText: null,
-    selectedMarkerId: markers[0]?.id || null,
+    selectedMarkerId: null,
     mapFilter: 'all',
-    showRadarOverlay: true,
-    markers,
+    showRadarOverlay: false,
+    markers: [],
     votedIds: [],
     flaggedIds: [],
     responderUnlocked: false,
     checklists: structuredClone(INITIAL_CHECKLISTS),
-    mutualAid: structuredClone(INITIAL_MUTUAL_AID),
-    units: structuredClone(RESPONDER_UNITS),
+    mutualAid: [],
+    units: [],
+    assistantWorkerUrl: '',
     weather: {
-      tempC: -11,
-      windKmh: 28,
+      tempC: 0,
+      windKmh: 0,
       isLive: false,
       syncedAt: null,
     },
@@ -66,7 +51,7 @@ function loadState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaultState();
     const parsed = JSON.parse(raw);
-    if (parsed.schemaVersion !== 5) return defaultState();
+    if (parsed.schemaVersion !== 6) return defaultState();
     const base = defaultState();
     const validLang = LANGUAGES[parsed.lang] ? parsed.lang : base.lang;
     return {
@@ -74,6 +59,9 @@ function loadState() {
       ...parsed,
       lang: validLang,
       countryCode: COUNTRIES[parsed.countryCode] ? parsed.countryCode : base.countryCode,
+      markers: Array.isArray(parsed.markers) ? parsed.markers : [],
+      mutualAid: Array.isArray(parsed.mutualAid) ? parsed.mutualAid : [],
+      units: Array.isArray(parsed.units) ? parsed.units : [],
       votedIds: Array.isArray(parsed.votedIds) ? parsed.votedIds : [],
       flaggedIds: Array.isArray(parsed.flaggedIds) ? parsed.flaggedIds : [],
       weather: { ...base.weather, ...(parsed.weather || {}) },
@@ -117,12 +105,13 @@ function persist() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        schemaVersion: 5,
+        schemaVersion: 6,
         lang: state.lang,
         countryCode: state.countryCode,
         customLocation: state.customLocation,
         markers: state.markers,
         mutualAid: state.mutualAid,
+        units: state.units,
         customBannerText: state.customBannerText,
         bannerVisible: state.bannerVisible,
       }),
@@ -138,12 +127,7 @@ export async function hydrateFromServerIfAvailable() {
     const res = await fetch('/api/state', { cache: 'no-store' });
     if (!res.ok) return;
     const remote = await res.json();
-    if (
-      remote &&
-      remote.schemaVersion === 5 &&
-      Array.isArray(remote.markers) &&
-      remote.markers.length > 0
-    ) {
+    if (remote && remote.schemaVersion === 6 && Array.isArray(remote.markers)) {
       state = {
         ...state,
         lang: LANGUAGES[remote.lang] ? remote.lang : state.lang,
@@ -151,6 +135,7 @@ export async function hydrateFromServerIfAvailable() {
         customLocation: remote.customLocation ?? state.customLocation,
         markers: remote.markers,
         mutualAid: Array.isArray(remote.mutualAid) ? remote.mutualAid : state.mutualAid,
+        units: Array.isArray(remote.units) ? remote.units : state.units,
         customBannerText: remote.customBannerText ?? state.customBannerText,
         bannerVisible:
           typeof remote.bannerVisible === 'boolean' ? remote.bannerVisible : state.bannerVisible,
@@ -217,16 +202,12 @@ export async function syncActiveWeather() {
 export function switchCountry(nextCode) {
   const country = COUNTRIES[nextCode] || COUNTRIES.INTL;
   setState((prev) => {
-    const customMarkers = prev.markers.filter(
-      (m) => m.isCustom && m.countryCode === country.code
-    );
-    const nextMarkers = [...customMarkers, ...markersForCountry(country.code)];
+    const countryMarkers = prev.markers.filter((m) => m.countryCode === country.code);
     return {
       countryCode: country.code,
       customLocation: null,
       lang: country.defaultLang || 'en-CA',
-      markers: nextMarkers,
-      selectedMarkerId: nextMarkers[0]?.id || null,
+      selectedMarkerId: countryMarkers[0]?.id || null,
       mapFilter: 'all',
     };
   });
@@ -237,10 +218,7 @@ export function applyCustomLocation(place) {
   const matchedCode = COUNTRIES[place.countryCode] ? place.countryCode : 'INTL';
   const country = COUNTRIES[matchedCode];
   setState((prev) => {
-    const customMarkers = prev.markers.filter(
-      (m) => m.isCustom && m.countryCode === matchedCode
-    );
-    const nextMarkers = [...customMarkers, ...markersForCountry(matchedCode)];
+    const countryMarkers = prev.markers.filter((m) => m.countryCode === matchedCode);
     return {
       countryCode: matchedCode,
       customLocation: {
@@ -251,23 +229,10 @@ export function applyCustomLocation(place) {
         lon: place.lon,
       },
       lang: country.defaultLang || prev.lang,
-      markers: nextMarkers,
-      selectedMarkerId: nextMarkers[0]?.id || null,
+      selectedMarkerId: countryMarkers[0]?.id || null,
       mapFilter: 'all',
     };
   });
-  syncActiveWeather();
-}
-
-export function resetDemoData() {
-  const preservedUnlock = state.responderUnlocked;
-  localStorage.removeItem(STORAGE_KEY);
-  state = {
-    ...defaultState(),
-    responderUnlocked: preservedUnlock,
-  };
-  persist();
-  listeners.forEach((fn) => fn(state));
   syncActiveWeather();
 }
 

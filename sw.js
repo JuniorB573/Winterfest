@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nordsecours-offline-v6';
+const CACHE_NAME = 'nordsecours-offline-v7';
 const APP_SHELL = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const APP_SHELL = [
   './src/i18n.js',
   './src/countries.js',
   './src/liveServices.js',
+  './src/assistantKnowledge.js',
   './src/data.js',
   './src/store.js',
   './src/ui.js',
@@ -16,6 +17,7 @@ const APP_SHELL = [
   './src/components/communityView.js',
   './src/components/respondersView.js',
   './src/components/sosModal.js',
+  './src/components/assistantWidget.js',
 ];
 
 self.addEventListener('install', (event) => {

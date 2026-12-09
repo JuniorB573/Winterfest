@@ -1,0 +1,7 @@
+name = "nordsecours-ai"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# Optional: uncomment to use built-in Cloudflare Workers AI without an external API key
+# [ai]
+# binding = "AI"

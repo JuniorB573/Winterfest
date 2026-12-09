@@ -95,6 +95,16 @@ function openReportModal(coords = { x: 500, y: 320, lat: null, lng: null }) {
             <input class="form-control mono" type="text" readonly value="${lat.toFixed(4)}, ${lng.toFixed(4)}" />
           </div>
         </div>
+        <div class="grid-2" id="rep-shelter-fields" style="display:none;">
+          <div class="form-group">
+            <label for="rep-cap-max">${escapeHtml(t('repCapMaxLabel'))}</label>
+            <input id="rep-cap-max" class="form-control" type="number" min="0" max="5000" placeholder="0" />
+          </div>
+          <div class="form-group">
+            <label for="rep-cap-used">${escapeHtml(t('repCapUsedLabel'))}</label>
+            <input id="rep-cap-used" class="form-control" type="number" min="0" max="5000" value="0" />
+          </div>
+        </div>
         <div class="form-group">
           <label for="rep-desc">${escapeHtml(t('repDescLabel'))}</label>
           <textarea id="rep-desc" class="form-control" rows="3" required placeholder="${escapeHtml(t('repDescPlaceholder'))}"></textarea>
@@ -106,14 +116,27 @@ function openReportModal(coords = { x: 500, y: 320, lat: null, lng: null }) {
       </form>
     `,
     onMount(root, close) {
+      const typeSelect = root.querySelector('#rep-type');
+      const shelterFields = root.querySelector('#rep-shelter-fields');
+      const toggleShelterFields = () => {
+        if (!shelterFields || !typeSelect) return;
+        shelterFields.style.display = typeSelect.value === 'shelter' ? 'grid' : 'none';
+      };
+      typeSelect?.addEventListener('change', toggleShelterFields);
+      toggleShelterFields();
+
       root.querySelector('#rep-cancel')?.addEventListener('click', close);
       root.querySelector('#report-form')?.addEventListener('submit', (e) => {
         e.preventDefault();
-        const type = root.querySelector('#rep-type').value;
+        const type = typeSelect.value;
         const title = root.querySelector('#rep-title').value.trim();
         const zone = root.querySelector('#rep-zone').value.trim();
         const severity = root.querySelector('#rep-severity').value;
         const description = root.querySelector('#rep-desc').value.trim();
+        const rawCapMax = Number(root.querySelector('#rep-cap-max')?.value || 0);
+        const rawCapUsed = Number(root.querySelector('#rep-cap-used')?.value || 0);
+        const capMax = type === 'shelter' && rawCapMax > 0 ? rawCapMax : undefined;
+        const capUsed = capMax ? Math.max(0, Math.min(capMax, rawCapUsed)) : undefined;
 
         const newMarker = {
           id: 'm-' + Date.now(),
@@ -129,14 +152,11 @@ function openReportModal(coords = { x: 500, y: 320, lat: null, lng: null }) {
           severity,
           status: 'open',
           description,
-          capacityMax: type === 'shelter' ? 40 : undefined,
-          capacityUsed: type === 'shelter' ? 5 : undefined,
+          capacityMax: capMax,
+          capacityUsed: capUsed,
           amenities:
             type === 'shelter'
-              ? [
-                  { en: 'Heating', fr: 'Chauffage' },
-                  { en: 'Hot water', fr: 'Eau chaude' },
-                ]
+              ? [{ en: 'Heating', fr: 'Chauffage' }]
               : undefined,
           confirmations: 1,
           flags: 0,
@@ -158,7 +178,7 @@ function openReportModal(coords = { x: 500, y: 320, lat: null, lng: null }) {
   });
 }
 
-function buildSvgMap(markers, selectedId, showRadar, isDark, country) {
+function buildSvgMap(markers, selectedId, isDark, country) {
   const roadColor = isDark ? '#1e3a5f' : '#ffffff';
   const roadStroke = isDark ? '#2c4f7c' : '#cbd5e1';
   const waterColor = isDark ? '#0b2948' : '#93c5fd';
@@ -174,15 +194,6 @@ function buildSvgMap(markers, selectedId, showRadar, isDark, country) {
         )}</text>`
     )
     .join('');
-
-  const radarLayer = showRadar
-    ? `
-      <g opacity="0.55" pointer-events="none">
-        <ellipse cx="260" cy="190" rx="190" ry="115" fill="url(#snowRadar)" />
-        <ellipse cx="560" cy="410" rx="220" ry="105" fill="url(#iceRadar)" />
-      </g>
-    `
-    : '';
 
   const markerElements = markers
     .map((m) => {
@@ -244,7 +255,6 @@ function buildSvgMap(markers, selectedId, showRadar, isDark, country) {
         </g>
 
         ${districtsHtml}
-        ${radarLayer}
         ${markerElements}
       </g>
     </svg>
@@ -272,23 +282,6 @@ function mountLeafletMap(container, visibleMarkers, selectedId, state, center) {
     : '&copy; OpenStreetMap contributors';
 
   L.tileLayer(tileUrl, { attribution: tileAttr, maxZoom: 18 }).addTo(map);
-
-  if (state.showRadarOverlay) {
-    L.circle([center[0] + 0.018, center[1] - 0.035], {
-      radius: 2600,
-      color: '#38bdf8',
-      fillColor: '#38bdf8',
-      fillOpacity: 0.16,
-      weight: 1,
-    }).addTo(map);
-    L.circle([center[0] - 0.015, center[1] + 0.02], {
-      radius: 2200,
-      color: '#f59e0b',
-      fillColor: '#f59e0b',
-      fillOpacity: 0.15,
-      weight: 1,
-    }).addTo(map);
-  }
 
   visibleMarkers.forEach((m) => {
     const meta = MARKER_TYPES[m.type] || MARKER_TYPES.ice;
@@ -415,7 +408,7 @@ export function renderMapView(container) {
           <div class="filter-chips">${filterButtons}</div>
         </div>
         <div class="feed-list">
-          ${feedItems || `<div class="card muted">${escapeHtml(t('noActiveFilter'))}</div>`}
+          ${feedItems || `<div class="card muted">${escapeHtml(state.markers.length === 0 ? t('noReportsYet') : t('noActiveFilter'))}</div>`}
         </div>
       </aside>
 
@@ -433,9 +426,6 @@ export function renderMapView(container) {
                 ? `<span class="badge badge--warning" style="padding:6px 10px;">${escapeHtml(t('offlineModeBadge'))}</span>`
                 : ''
             }
-            <button id="btn-toggle-radar" class="btn btn--sm ${state.showRadarOverlay ? 'btn--primary' : 'btn--ghost'}" style="background:${state.showRadarOverlay ? '' : 'var(--bg-elevated)'}" type="button">
-              ${escapeHtml(t('radarBtn'))}
-            </button>
           </div>
           <div class="map-toolbar__group">
             <button id="btn-zoom-in" class="btn btn--ghost btn--sm" style="background:var(--bg-elevated)" type="button" title="Zoom +">➕</button>
@@ -457,7 +447,7 @@ export function renderMapView(container) {
           effectiveMode === 'real'
             ? `<div id="leaflet-map" class="leaflet-map-canvas ${isPlacingPin ? 'is-placing' : ''}"></div>`
             : `<div id="map-svg-wrap" class="map-svg-wrap ${isPlacingPin ? 'is-placing' : ''}">
-                 ${buildSvgMap(visibleMarkers, selected?.id, state.showRadarOverlay, state.polarTheme, country)}
+                 ${buildSvgMap(visibleMarkers, selected?.id, state.polarTheme, country)}
                </div>`
         }
 
@@ -514,7 +504,7 @@ export function renderMapView(container) {
                 }
               </div>
               ${
-                selected.type === 'shelter'
+                selected.type === 'shelter' && selected.capacityMax
                   ? `<div class="row-wrap">
                        <button id="btn-shelter-dec" class="btn btn--ghost btn--sm mono" type="button" title="-1">−1</button>
                        <button id="btn-reserve-spot" class="btn btn--success btn--sm mono" type="button">+1</button>
@@ -560,10 +550,6 @@ export function renderMapView(container) {
 
   container.querySelector('#btn-toggle-mapmode')?.addEventListener('click', () => {
     setState((prev) => ({ mapMode: prev.mapMode === 'real' ? 'tactical' : 'real' }));
-  });
-
-  container.querySelector('#btn-toggle-radar')?.addEventListener('click', () => {
-    setState((prev) => ({ showRadarOverlay: !prev.showRadarOverlay }));
   });
 
   container.querySelector('#btn-zoom-in')?.addEventListener('click', () => {
