@@ -98,13 +98,15 @@ export default {
       const ctx = body?.context ? JSON.stringify(body.context) : '{}';
       const prompt = `Language: ${lang}\nApp context: ${ctx}\nUser question: ${question}`;
 
+      const apiKey = env.GEMINI_API_KEY || env.AI_API_KEY || '';
       let answer = '';
-      if (env.AI_API_KEY) {
-        const provider = (env.AI_PROVIDER || (env.AI_API_KEY.startsWith('AIza') ? 'gemini' : 'openai')).toLowerCase();
+      if (apiKey) {
+        const defaultProvider = env.GEMINI_API_KEY || apiKey.startsWith('AIza') ? 'gemini' : 'openai';
+        const provider = (env.AI_PROVIDER || defaultProvider).toLowerCase();
         answer =
           provider === 'gemini'
-            ? await callGemini(env.AI_API_KEY, prompt, env.AI_MODEL || 'gemini-2.5-flash')
-            : await callOpenAICompatible(env.AI_API_KEY, prompt, env);
+            ? await callGemini(apiKey, prompt, env.AI_MODEL || 'gemini-2.5-flash')
+            : await callOpenAICompatible(apiKey, prompt, env);
       } else if (env.AI) {
         const res = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
           messages: [
