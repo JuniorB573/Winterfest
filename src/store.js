@@ -6,11 +6,12 @@ import {
   RESPONDER_UNITS,
 } from './data.js';
 import { createTranslator } from './i18n.js';
+import { fetchLiveWeather } from './liveServices.js';
 
-const STORAGE_KEY = 'nordsecours_winterfest_state_v3';
+const STORAGE_KEY = 'nordsecours_winterfest_state_v4';
 
 export function markersForCountry(countryCode) {
-  const country = COUNTRIES[countryCode] || COUNTRIES.CA;
+  const country = COUNTRIES[countryCode] || COUNTRIES.INTL;
   const source = country.mapProfile?.markers || INITIAL_MARKERS;
   return structuredClone(source);
 }
@@ -20,9 +21,11 @@ const defaultState = () => {
   const country = COUNTRIES[countryCode] || COUNTRIES.CA;
   const markers = markersForCountry(countryCode);
   return {
-    schemaVersion: 3,
-    lang: country.defaultLang || 'en',
+    schemaVersion: 4,
+    lang: country.defaultLang || 'en-CA',
     countryCode,
+    customLocation: null,
+    mapMode: 'real',
     activeTab: 'map',
     polarTheme: false,
     bannerVisible: true,
@@ -37,7 +40,10 @@ const defaultState = () => {
     weather: {
       tempC: -11,
       windKmh: 28,
+      isLive: false,
+      syncedAt: null,
     },
+    geminiApiKey: '',
     medicalProfile: {
       fullName: '',
       bloodType: 'O+',
@@ -53,7 +59,7 @@ function loadState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaultState();
     const parsed = JSON.parse(raw);
-    if (parsed.schemaVersion !== 3) return defaultState();
+    if (parsed.schemaVersion !== 4) return defaultState();
     const base = defaultState();
     const validLang = LANGUAGES[parsed.lang] ? parsed.lang : base.lang;
     return {
@@ -83,6 +89,14 @@ export function subscribe(fn) {
   return () => listeners.delete(fn);
 }
 
+export function getActiveCenter() {
+  if (state.customLocation && typeof state.customLocation.lat === 'number') {
+    return [state.customLocation.lat, state.customLocation.lon];
+  }
+  const country = COUNTRIES[state.countryCode] || COUNTRIES.CA;
+  return country.mapProfile?.center || [45.5017, -73.5673];
+}
+
 function persist() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -94,9 +108,10 @@ function persist() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        schemaVersion: 3,
+        schemaVersion: 4,
         lang: state.lang,
         countryCode: state.countryCode,
+        customLocation: state.customLocation,
         markers: state.markers,
         mutualAid: state.mutualAid,
         customBannerText: state.customBannerText,
@@ -116,7 +131,7 @@ export async function hydrateFromServerIfAvailable() {
     const remote = await res.json();
     if (
       remote &&
-      remote.schemaVersion === 3 &&
+      remote.schemaVersion === 4 &&
       Array.isArray(remote.markers) &&
       remote.markers.length > 0
     ) {
@@ -124,6 +139,7 @@ export async function hydrateFromServerIfAvailable() {
         ...state,
         lang: LANGUAGES[remote.lang] ? remote.lang : state.lang,
         countryCode: COUNTRIES[remote.countryCode] ? remote.countryCode : state.countryCode,
+        customLocation: remote.customLocation ?? state.customLocation,
         markers: remote.markers,
         mutualAid: Array.isArray(remote.mutualAid) ? remote.mutualAid : state.mutualAid,
         customBannerText: remote.customBannerText ?? state.customBannerText,
@@ -145,8 +161,24 @@ export function setState(updater) {
   listeners.forEach((fn) => fn(state));
 }
 
+export async function syncActiveWeather() {
+  const [lat, lon] = getActiveCenter();
+  const live = await fetchLiveWeather(lat, lon);
+  if (!live) return false;
+  setState((prev) => ({
+    weather: {
+      ...prev.weather,
+      tempC: live.tempC,
+      windKmh: live.windKmh,
+      isLive: true,
+      syncedAt: live.syncedAt,
+    },
+  }));
+  return true;
+}
+
 export function switchCountry(nextCode) {
-  const country = COUNTRIES[nextCode] || COUNTRIES.CA;
+  const country = COUNTRIES[nextCode] || COUNTRIES.INTL;
   setState((prev) => {
     const customMarkers = prev.markers.filter(
       (m) => m.isCustom && m.countryCode === country.code
@@ -154,19 +186,49 @@ export function switchCountry(nextCode) {
     const nextMarkers = [...customMarkers, ...markersForCountry(country.code)];
     return {
       countryCode: country.code,
-      lang: country.defaultLang || 'en',
+      customLocation: null,
+      lang: country.defaultLang || 'en-CA',
       markers: nextMarkers,
       selectedMarkerId: nextMarkers[0]?.id || null,
       mapFilter: 'all',
     };
   });
+  syncActiveWeather();
+}
+
+export function applyCustomLocation(place) {
+  const matchedCode = COUNTRIES[place.countryCode] ? place.countryCode : 'INTL';
+  const country = COUNTRIES[matchedCode];
+  setState((prev) => {
+    const customMarkers = prev.markers.filter(
+      (m) => m.isCustom && m.countryCode === matchedCode
+    );
+    const nextMarkers = [...customMarkers, ...markersForCountry(matchedCode)];
+    return {
+      countryCode: matchedCode,
+      customLocation: {
+        city: place.name,
+        countryLabel: place.country || loc(country.name),
+        isoCode: place.countryCode,
+        lat: place.lat,
+        lon: place.lon,
+      },
+      lang: country.defaultLang || prev.lang,
+      markers: nextMarkers,
+      selectedMarkerId: nextMarkers[0]?.id || null,
+      mapFilter: 'all',
+    };
+  });
+  syncActiveWeather();
 }
 
 export function resetDemoData() {
+  const preservedKey = state.geminiApiKey || '';
   localStorage.removeItem(STORAGE_KEY);
-  state = defaultState();
+  state = { ...defaultState(), geminiApiKey: preservedKey };
   persist();
   listeners.forEach((fn) => fn(state));
+  syncActiveWeather();
 }
 
 export function computeWindChill(tempC, windKmh) {

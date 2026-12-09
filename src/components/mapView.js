@@ -1,11 +1,27 @@
 import { COUNTRIES } from '../countries.js';
 import { MARKER_TYPES } from '../data.js';
-import { getState, loc, setState, t } from '../store.js';
+import { getActiveCenter, getState, loc, setState, t } from '../store.js';
 import { escapeHtml, openModal, severityBadge, showToast, statusBadge } from '../ui.js';
 
 let isPlacingPin = false;
 let zoomLevel = 1;
 let pan = { x: 0, y: 0 };
+let leafletInstance = null;
+
+function markerToLatLng(marker, center) {
+  if (typeof marker.lat === 'number' && typeof marker.lng === 'number') {
+    return [marker.lat, marker.lng];
+  }
+  const lat = center[0] + (320 - marker.y) * 0.00018;
+  const lng = center[1] + (marker.x - 500) * 0.00028;
+  return [lat, lng];
+}
+
+function latLngToGrid(lat, lng, center) {
+  const x = Math.max(40, Math.min(960, Math.round(500 + (lng - center[1]) / 0.00028)));
+  const y = Math.max(40, Math.min(600, Math.round(320 - (lat - center[0]) / 0.00018)));
+  return { x, y };
+}
 
 function renderShelterStats(marker) {
   if (marker.type !== 'shelter' || !marker.capacityMax) return '';
@@ -29,7 +45,13 @@ function renderShelterStats(marker) {
   `;
 }
 
-function openReportModal(coords = { x: 500, y: 320 }) {
+function openReportModal(coords = { x: 500, y: 320, lat: null, lng: null }) {
+  const center = getActiveCenter();
+  const [lat, lng] =
+    typeof coords.lat === 'number' && typeof coords.lng === 'number'
+      ? [coords.lat, coords.lng]
+      : markerToLatLng(coords, center);
+
   openModal({
     title: t('reportModalTitle'),
     bodyHtml: `
@@ -62,7 +84,7 @@ function openReportModal(coords = { x: 500, y: 320 }) {
           </div>
           <div class="form-group">
             <label>${escapeHtml(t('repCoordsLabel'))}</label>
-            <input class="form-control mono" type="text" readonly value="${Math.round(coords.x)}, ${Math.round(coords.y)}" />
+            <input class="form-control mono" type="text" readonly value="${lat.toFixed(4)}, ${lng.toFixed(4)}" />
           </div>
         </div>
         <div class="form-group">
@@ -94,6 +116,8 @@ function openReportModal(coords = { x: 500, y: 320 }) {
           zone,
           x: Math.max(40, Math.min(960, Math.round(coords.x))),
           y: Math.max(40, Math.min(600, Math.round(coords.y))),
+          lat,
+          lng,
           severity,
           status: 'open',
           description,
@@ -210,7 +234,6 @@ function buildSvgMap(markers, selectedId, showRadar, isDark, country) {
         </g>
 
         ${districtsHtml}
-
         ${radarLayer}
         ${markerElements}
       </g>
@@ -218,10 +241,88 @@ function buildSvgMap(markers, selectedId, showRadar, isDark, country) {
   `;
 }
 
+function mountLeafletMap(container, visibleMarkers, selectedId, state, center) {
+  const mapEl = container.querySelector('#leaflet-map');
+  if (!mapEl || typeof window.L === 'undefined') return;
+
+  if (leafletInstance) {
+    leafletInstance.remove();
+    leafletInstance = null;
+  }
+
+  const L = window.L;
+  const map = L.map(mapEl, { zoomControl: false }).setView(center, 12);
+  leafletInstance = map;
+
+  const tileUrl = state.polarTheme
+    ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+    : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+  const tileAttr = state.polarTheme
+    ? '&copy; OpenStreetMap &copy; CARTO'
+    : '&copy; OpenStreetMap contributors';
+
+  L.tileLayer(tileUrl, { attribution: tileAttr, maxZoom: 18 }).addTo(map);
+
+  if (state.showRadarOverlay) {
+    L.circle([center[0] + 0.018, center[1] - 0.035], {
+      radius: 2600,
+      color: '#38bdf8',
+      fillColor: '#38bdf8',
+      fillOpacity: 0.16,
+      weight: 1,
+    }).addTo(map);
+    L.circle([center[0] - 0.015, center[1] + 0.02], {
+      radius: 2200,
+      color: '#f59e0b',
+      fillColor: '#f59e0b',
+      fillOpacity: 0.15,
+      weight: 1,
+    }).addTo(map);
+  }
+
+  visibleMarkers.forEach((m) => {
+    const meta = MARKER_TYPES[m.type] || MARKER_TYPES.ice;
+    const isSelected = m.id === selectedId;
+    const [lat, lng] = markerToLatLng(m, center);
+    const icon = L.divIcon({
+      className: '',
+      html: `<div class="leaflet-pin ${isSelected ? 'is-selected' : ''}" style="background:${meta.color}">${meta.icon}</div>`,
+      iconSize: [32, 32],
+      iconAnchor: [16, 16],
+    });
+    const lm = L.marker([lat, lng], { icon }).addTo(map);
+    lm.on('click', (ev) => {
+      L.DomEvent.stopPropagation(ev);
+      setState({ selectedMarkerId: m.id });
+    });
+  });
+
+  map.on('click', (e) => {
+    if (!isPlacingPin) return;
+    const grid = latLngToGrid(e.latlng.lat, e.latlng.lng, center);
+    openReportModal({ ...grid, lat: e.latlng.lat, lng: e.latlng.lng });
+  });
+}
+
 export function renderMapView(container) {
+  if (leafletInstance) {
+    leafletInstance.remove();
+    leafletInstance = null;
+  }
+
   const state = getState();
   const country = COUNTRIES[state.countryCode] || COUNTRIES.CA;
   const profile = country.mapProfile || COUNTRIES.INTL.mapProfile;
+  const center = getActiveCenter();
+  const hasLeaflet = typeof window.L !== 'undefined';
+  const effectiveMode = state.mapMode === 'real' && hasLeaflet ? 'real' : 'tactical';
+
+  const activeCity = state.customLocation?.city || profile.city;
+  const activeCountryName = state.customLocation?.countryLabel || loc(country.name);
+  const activeCoords = state.customLocation
+    ? `${center[0].toFixed(2)}, ${center[1].toFixed(2)}`
+    : profile.coords;
+
   const visibleMarkers = state.markers.filter((m) => {
     if (state.mapFilter === 'all') return m.status !== 'resolved';
     return m.type === state.mapFilter && m.status !== 'resolved';
@@ -305,8 +406,11 @@ export function renderMapView(container) {
         <div class="map-toolbar">
           <div class="map-toolbar__group">
             <span class="badge badge--info" style="background:var(--bg-elevated);border:1px solid var(--border);padding:6px 10px;">
-              ${country.flag} ${escapeHtml(loc(country.name))} • ${escapeHtml(profile.city)} (${escapeHtml(profile.coords)})
+              ${country.flag} ${escapeHtml(activeCountryName)} • ${escapeHtml(activeCity)} (${escapeHtml(activeCoords)})
             </span>
+            <button id="btn-toggle-mapmode" class="btn btn--ghost btn--sm" style="background:var(--bg-elevated)" type="button" ${!hasLeaflet ? 'disabled' : ''}>
+              ${escapeHtml(effectiveMode === 'real' ? t('mapModeReal') : t('mapModeTactical'))}
+            </button>
             <button id="btn-toggle-radar" class="btn btn--sm ${state.showRadarOverlay ? 'btn--primary' : 'btn--ghost'}" style="background:${state.showRadarOverlay ? '' : 'var(--bg-elevated)'}" type="button">
               ${escapeHtml(t('radarBtn'))}
             </button>
@@ -327,9 +431,13 @@ export function renderMapView(container) {
             : ''
         }
 
-        <div id="map-svg-wrap" class="map-svg-wrap ${isPlacingPin ? 'is-placing' : ''}">
-          ${buildSvgMap(visibleMarkers, selected?.id, state.showRadarOverlay, state.polarTheme, country)}
-        </div>
+        ${
+          effectiveMode === 'real'
+            ? `<div id="leaflet-map" class="leaflet-map-canvas ${isPlacingPin ? 'is-placing' : ''}"></div>`
+            : `<div id="map-svg-wrap" class="map-svg-wrap ${isPlacingPin ? 'is-placing' : ''}">
+                 ${buildSvgMap(visibleMarkers, selected?.id, state.showRadarOverlay, state.polarTheme, country)}
+               </div>`
+        }
 
         <div class="map-legend">
           <span><i class="legend-dot" style="background:#059669"></i>${escapeHtml(t('legendShelter'))}</span>
@@ -382,6 +490,10 @@ export function renderMapView(container) {
     </div>
   `;
 
+  if (effectiveMode === 'real') {
+    mountLeafletMap(container, visibleMarkers, selected?.id, state, center);
+  }
+
   container.querySelectorAll('[data-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       setState({ mapFilter: btn.getAttribute('data-filter') });
@@ -406,68 +518,86 @@ export function renderMapView(container) {
     renderMapView(container);
   });
 
+  container.querySelector('#btn-toggle-mapmode')?.addEventListener('click', () => {
+    setState((prev) => ({ mapMode: prev.mapMode === 'real' ? 'tactical' : 'real' }));
+  });
+
   container.querySelector('#btn-toggle-radar')?.addEventListener('click', () => {
     setState((prev) => ({ showRadarOverlay: !prev.showRadarOverlay }));
   });
 
   container.querySelector('#btn-zoom-in')?.addEventListener('click', () => {
+    if (effectiveMode === 'real' && leafletInstance) {
+      leafletInstance.zoomIn();
+      return;
+    }
     zoomLevel = Math.min(1.8, +(zoomLevel + 0.15).toFixed(2));
     renderMapView(container);
   });
   container.querySelector('#btn-zoom-out')?.addEventListener('click', () => {
+    if (effectiveMode === 'real' && leafletInstance) {
+      leafletInstance.zoomOut();
+      return;
+    }
     zoomLevel = Math.max(0.85, +(zoomLevel - 0.15).toFixed(2));
     renderMapView(container);
   });
   container.querySelector('#btn-zoom-reset')?.addEventListener('click', () => {
+    if (effectiveMode === 'real' && leafletInstance) {
+      leafletInstance.setView(center, 12);
+      return;
+    }
     zoomLevel = 1;
     pan = { x: 0, y: 0 };
     renderMapView(container);
   });
 
-  const svg = container.querySelector('#tactical-map-svg');
-  const viewport = container.querySelector('#map-viewport');
-  let dragStart = null;
+  if (effectiveMode === 'tactical') {
+    const svg = container.querySelector('#tactical-map-svg');
+    const viewport = container.querySelector('#map-viewport');
+    let dragStart = null;
 
-  svg?.addEventListener('pointerdown', (e) => {
-    if (isPlacingPin || e.target.closest('.map-marker')) return;
-    const rect = svg.getBoundingClientRect();
-    svg.setPointerCapture?.(e.pointerId);
-    dragStart = {
-      clientX: e.clientX,
-      clientY: e.clientY,
-      originX: pan.x,
-      originY: pan.y,
-      scaleX: 1000 / Math.max(1, rect.width),
-      scaleY: 640 / Math.max(1, rect.height),
+    svg?.addEventListener('pointerdown', (e) => {
+      if (isPlacingPin || e.target.closest('.map-marker')) return;
+      const rect = svg.getBoundingClientRect();
+      svg.setPointerCapture?.(e.pointerId);
+      dragStart = {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        originX: pan.x,
+        originY: pan.y,
+        scaleX: 1000 / Math.max(1, rect.width),
+        scaleY: 640 / Math.max(1, rect.height),
+      };
+    });
+
+    svg?.addEventListener('pointermove', (e) => {
+      if (!dragStart || !viewport) return;
+      const dx = (e.clientX - dragStart.clientX) * dragStart.scaleX;
+      const dy = (e.clientY - dragStart.clientY) * dragStart.scaleY;
+      pan = {
+        x: Math.max(-350, Math.min(350, dragStart.originX + dx)),
+        y: Math.max(-220, Math.min(220, dragStart.originY + dy)),
+      };
+      viewport.setAttribute('transform', `translate(${pan.x}, ${pan.y}) scale(${zoomLevel})`);
+    });
+
+    const endDrag = () => {
+      dragStart = null;
     };
-  });
+    svg?.addEventListener('pointerup', endDrag);
+    svg?.addEventListener('pointercancel', endDrag);
 
-  svg?.addEventListener('pointermove', (e) => {
-    if (!dragStart || !viewport) return;
-    const dx = (e.clientX - dragStart.clientX) * dragStart.scaleX;
-    const dy = (e.clientY - dragStart.clientY) * dragStart.scaleY;
-    pan = {
-      x: Math.max(-350, Math.min(350, dragStart.originX + dx)),
-      y: Math.max(-220, Math.min(220, dragStart.originY + dy)),
-    };
-    viewport.setAttribute('transform', `translate(${pan.x}, ${pan.y}) scale(${zoomLevel})`);
-  });
-
-  const endDrag = () => {
-    dragStart = null;
-  };
-  svg?.addEventListener('pointerup', endDrag);
-  svg?.addEventListener('pointercancel', endDrag);
-
-  svg?.addEventListener('click', (e) => {
-    if (!isPlacingPin) return;
-    const rect = svg.getBoundingClientRect();
-    const viewX = ((e.clientX - rect.left) / rect.width) * 1000;
-    const viewY = ((e.clientY - rect.top) / rect.height) * 640;
-    const mapX = (viewX - pan.x) / zoomLevel;
-    const mapY = (viewY - pan.y) / zoomLevel;
-    openReportModal({ x: mapX, y: mapY });
-  });
+    svg?.addEventListener('click', (e) => {
+      if (!isPlacingPin) return;
+      const rect = svg.getBoundingClientRect();
+      const viewX = ((e.clientX - rect.left) / rect.width) * 1000;
+      const viewY = ((e.clientY - rect.top) / rect.height) * 640;
+      const mapX = (viewX - pan.x) / zoomLevel;
+      const mapY = (viewY - pan.y) / zoomLevel;
+      openReportModal({ x: mapX, y: mapY });
+    });
+  }
 
   container.querySelector('#btn-close-inspector')?.addEventListener('click', () => {
     setState({ selectedMarkerId: null });

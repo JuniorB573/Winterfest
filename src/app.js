@@ -5,7 +5,9 @@ import {
   formatTemp,
   guessCountryFromCoords,
 } from './countries.js';
+import { searchLocations } from './liveServices.js';
 import {
+  applyCustomLocation,
   computeWindChill,
   getState,
   hydrateFromServerIfAvailable,
@@ -13,6 +15,7 @@ import {
   setState,
   subscribe,
   switchCountry,
+  syncActiveWeather,
   t,
 } from './store.js';
 import { renderMapView } from './components/mapView.js';
@@ -37,13 +40,13 @@ export function openCountryModal() {
   const state = getState();
   const listHtml = Object.values(COUNTRIES)
     .map((c) => {
-      const isSelected = c.code === state.countryCode;
+      const isSelected = c.code === state.countryCode && !state.customLocation;
       const primaryNums = c.numbers
         .slice(0, 3)
         .map((n) => n.number)
         .join(' / ');
       const langNames = (c.languages || [c.defaultLang])
-        .map((code) => LANGUAGES[code]?.nativeName || code.toUpperCase())
+        .map((code) => LANGUAGES[code]?.nativeName || code)
         .join(', ');
       return `
         <button type="button" class="feed-item ${isSelected ? 'is-selected' : ''}" data-pick-country="${c.code}">
@@ -64,13 +67,50 @@ export function openCountryModal() {
     bodyHtml: `
       <div class="stack-md">
         <p class="muted" style="margin:0;font-size:0.9rem;">${escapeHtml(t('countryModalDesc'))}</p>
-        <button id="btn-auto-detect-country" class="btn btn--primary" type="button">
+        <form id="city-search-form" class="row-between">
+          <input id="city-search-input" class="form-control" type="text" placeholder="${escapeHtml(t('countrySearchPlaceholder'))}" />
+          <button class="btn btn--primary btn--sm nowrap" type="submit">${escapeHtml(t('countrySearchBtn'))}</button>
+        </form>
+        <div id="city-search-results" class="stack-sm"></div>
+        <button id="btn-auto-detect-country" class="btn btn--ghost" type="button">
           ${escapeHtml(t('countryAutoBtn'))}
         </button>
         <div class="stack-sm">${listHtml}</div>
       </div>
     `,
     onMount(root, close) {
+      const resultsBox = root.querySelector('#city-search-results');
+      root.querySelector('#city-search-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const q = root.querySelector('#city-search-input').value.trim();
+        if (!q) return;
+        const results = await searchLocations(q, getState().lang);
+        if (!results.length) {
+          resultsBox.innerHTML = `<div class="muted" style="font-size:0.84rem;">${escapeHtml(t('countrySearchEmpty'))}</div>`;
+          return;
+        }
+        resultsBox.innerHTML = results
+          .map(
+            (r, idx) => `
+            <button type="button" class="feed-item" data-search-idx="${idx}">
+              <div class="row-between">
+                <strong>📍 ${escapeHtml(r.name)}${r.admin1 ? `, ${escapeHtml(r.admin1)}` : ''}</strong>
+                <span class="badge badge--info mono">${escapeHtml(r.country)} (${escapeHtml(r.countryCode)})</span>
+              </div>
+            </button>
+          `
+          )
+          .join('');
+        resultsBox.querySelectorAll('[data-search-idx]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const place = results[Number(btn.getAttribute('data-search-idx'))];
+            applyCustomLocation(place);
+            close();
+            showToast(t('locationAdaptedToast', { city: place.name, country: place.country || place.countryCode }));
+          });
+        });
+      });
+
       root.querySelectorAll('[data-pick-country]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const code = btn.getAttribute('data-pick-country');
@@ -82,16 +122,29 @@ export function openCountryModal() {
       });
 
       root.querySelector('#btn-auto-detect-country')?.addEventListener('click', () => {
-        const applyDetected = (code) => {
+        const applyDetected = (code, coords = null) => {
           const c = COUNTRIES[code] || COUNTRIES.CA;
-          switchCountry(code);
+          if (coords) {
+            applyCustomLocation({
+              name: `${coords.lat.toFixed(2)}, ${coords.lon.toFixed(2)}`,
+              country: loc(c.name),
+              countryCode: code,
+              lat: coords.lat,
+              lon: coords.lon,
+            });
+          } else {
+            switchCountry(code);
+          }
           close();
           showToast(t('countryDetectedToast', { country: `${c.flag} ${loc(c.name)}` }));
         };
 
         if (navigator.geolocation) {
           navigator.geolocation.getCurrentPosition(
-            (pos) => applyDetected(guessCountryFromCoords(pos.coords.latitude, pos.coords.longitude)),
+            (pos) => {
+              const code = guessCountryFromCoords(pos.coords.latitude, pos.coords.longitude);
+              applyDetected(code, { lat: pos.coords.latitude, lon: pos.coords.longitude });
+            },
             () => applyDetected(detectCountryFromBrowser()),
             { timeout: 3500 }
           );
@@ -117,7 +170,7 @@ export function openLanguageModal() {
           <div class="row-between">
             <div>
               <strong>${escapeHtml(l.nativeName)}</strong>
-              <span class="muted" style="font-size:0.82rem;">(${escapeHtml(l.label)} • ${l.code.toUpperCase()})</span>
+              <span class="muted" style="font-size:0.82rem;">(${escapeHtml(l.label)} • ${l.code})</span>
             </div>
             <div class="row-wrap">
               ${
@@ -147,7 +200,7 @@ export function openLanguageModal() {
       root.querySelectorAll('[data-pick-lang]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const code = btn.getAttribute('data-pick-lang');
-          const langObj = LANGUAGES[code] || LANGUAGES.en;
+          const langObj = LANGUAGES[code] || LANGUAGES['en-CA'];
           setState({ lang: code });
           close();
           showToast(t('languageChangedToast', { lang: langObj.nativeName }));
@@ -160,7 +213,7 @@ export function openLanguageModal() {
 function render() {
   const state = getState();
   const country = COUNTRIES[state.countryCode] || COUNTRIES.CA;
-  const activeLang = LANGUAGES[state.lang] || LANGUAGES.en;
+  const activeLang = LANGUAGES[state.lang] || LANGUAGES['en-CA'];
 
   document.documentElement.lang = state.lang;
   document.title = t('pageTitle');
@@ -175,10 +228,13 @@ function render() {
 
   // Country & Language buttons
   if (countryBtn) {
-    countryBtn.innerHTML = `🌍 ${escapeHtml(t('countryBtnPrefix'))}: <strong class="mono">${country.code}</strong>`;
+    const labelCode = state.customLocation?.city
+      ? `${state.customLocation.city} (${state.customLocation.isoCode || country.code})`
+      : country.code;
+    countryBtn.innerHTML = `🌍 ${escapeHtml(t('countryBtnPrefix'))}: <strong class="mono">${escapeHtml(labelCode)}</strong>`;
   }
   if (langBtn) {
-    langBtn.innerHTML = `🗣️ ${escapeHtml(t('languageBtnPrefix'))}: <strong class="mono">${activeLang.code.toUpperCase()}</strong>`;
+    langBtn.innerHTML = `🗣️ ${escapeHtml(t('languageBtnPrefix'))}: <strong class="mono">${escapeHtml(activeLang.code)}</strong>`;
   }
 
   // Header texts
@@ -199,8 +255,9 @@ function render() {
   // Weather Pill
   if (weatherPill) {
     const wc = computeWindChill(state.weather.tempC, state.weather.windKmh);
+    const liveDot = state.weather.isLive ? '🟢 ' : '❄️ ';
     weatherPill.innerHTML = `
-      <span>❄️ ${escapeHtml(formatTemp(state.weather.tempC, state.countryCode))}</span>
+      <span>${liveDot}${escapeHtml(formatTemp(state.weather.tempC, state.countryCode))}</span>
       <span class="weather-pill__sub">${escapeHtml(t('feelsLike'))} ${escapeHtml(formatTemp(wc, state.countryCode))}</span>
     `;
   }
@@ -250,3 +307,4 @@ document.addEventListener('keydown', (e) => {
 subscribe(render);
 render();
 hydrateFromServerIfAvailable();
+syncActiveWeather();

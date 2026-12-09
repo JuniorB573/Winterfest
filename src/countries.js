@@ -24,6 +24,7 @@ export const COUNTRIES = {
     mapProfile: {
       city: 'Montréal',
       coords: '45.50°N, 73.57°W',
+      center: [45.5017, -73.5673],
       riverName: { en: 'St. Lawrence River', fr: 'Fleuve Saint-Laurent' },
       riverPath: 'M -20 445 Q 250 385 500 420 T 1020 390',
       districts: [
@@ -170,6 +171,7 @@ export const COUNTRIES = {
     mapProfile: {
       city: 'Minneapolis',
       coords: '44.98°N, 93.27°W',
+      center: [44.9778, -93.265],
       riverName: { en: 'Mississippi River', fr: 'Fleuve Mississippi' },
       riverPath: 'M -20 390 Q 320 455 560 400 T 1020 430',
       districts: [
@@ -276,6 +278,7 @@ export const COUNTRIES = {
     mapProfile: {
       city: 'Lyon',
       coords: '45.76°N, 4.84°E',
+      center: [45.764, 4.8357],
       riverName: { en: 'Rhône & Saône', fr: 'Rhône & Saône' },
       riverPath: 'M -20 420 Q 260 365 510 410 T 1020 380',
       districts: [
@@ -424,6 +427,7 @@ export const COUNTRIES = {
     mapProfile: {
       city: 'Bruxelles / Brussel',
       coords: '50.85°N, 4.35°E',
+      center: [50.8503, 4.3517],
       riverName: { en: 'Brussels Canal', fr: 'Canal de Bruxelles', nl: 'Kanaal van Brussel' },
       riverPath: 'M 210 -10 Q 280 280 240 650',
       districts: [
@@ -514,6 +518,7 @@ export const COUNTRIES = {
     mapProfile: {
       city: 'Zürich / Genève',
       coords: '47.38°N, 8.54°E',
+      center: [47.3769, 8.5417],
       riverName: { en: 'Limmat', fr: 'Limmat', de: 'Limmat', it: 'Limmat' },
       riverPath: 'M -20 430 Q 280 390 540 415 T 1020 385',
       districts: [
@@ -609,6 +614,7 @@ export const COUNTRIES = {
     mapProfile: {
       city: 'Edinburgh',
       coords: '55.95°N, 3.19°W',
+      center: [55.9533, -3.1883],
       riverName: { en: 'Water of Leith' },
       riverPath: 'M -20 435 Q 260 390 520 410 T 1020 380',
       districts: [
@@ -684,6 +690,7 @@ export const COUNTRIES = {
     mapProfile: {
       city: 'Global Winter Grid',
       coords: 'Standard Grid',
+      center: [45.5017, -73.5673],
       riverName: { en: 'Central River', fr: 'Rivière Centrale' },
       riverPath: 'M -20 430 Q 250 370 500 415 T 1020 390',
       districts: [

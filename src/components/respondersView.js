@@ -1,7 +1,8 @@
-import { COUNTRIES } from '../countries.js';
+import { askGemini } from '../aiAssistant.js';
+import { COUNTRIES, LANGUAGES } from '../countries.js';
 import { MARKER_TYPES } from '../data.js';
 import { getState, loc, resetDemoData, setState, t } from '../store.js';
-import { escapeHtml, severityBadge, showToast, statusBadge } from '../ui.js';
+import { escapeHtml, openModal, severityBadge, showToast, statusBadge } from '../ui.js';
 
 function priorityScore(marker) {
   const sevWeight = marker.severity === 'critical' ? 100 : marker.severity === 'moderate' ? 50 : 10;
@@ -97,7 +98,10 @@ export function renderRespondersView(container) {
         <h1 class="section-title">${escapeHtml(t('hqTitle'))}</h1>
         <p class="section-desc">${escapeHtml(t('hqDesc'))} <span class="badge badge--info">${country.flag} ${escapeHtml(loc(country.name))}</span></p>
       </div>
-      <button id="btn-reset-demo" class="btn btn--ghost btn--sm" type="button">${escapeHtml(t('resetDemoBtn'))}</button>
+      <div class="row-wrap">
+        <button id="btn-ai-briefing" class="btn btn--primary btn--sm" type="button">${escapeHtml(t('aiBriefBtn'))}</button>
+        <button id="btn-reset-demo" class="btn btn--ghost btn--sm" type="button">${escapeHtml(t('resetDemoBtn'))}</button>
+      </div>
     </div>
 
     <div class="grid-4" style="margin-bottom:16px;">
@@ -209,5 +213,43 @@ export function renderRespondersView(container) {
   container.querySelector('#btn-reset-demo')?.addEventListener('click', () => {
     resetDemoData();
     showToast(t('toastDemoReset'));
+  });
+
+  container.querySelector('#btn-ai-briefing')?.addEventListener('click', async () => {
+    const s = getState();
+    if (!s.geminiApiKey) {
+      showToast(t('aiNeedKeyToast'));
+      return;
+    }
+    const langObj = LANGUAGES[s.lang] || LANGUAGES['en-CA'];
+    const summaryList = activeIncidents
+      .map((inc) => `- [${inc.severity}] ${loc(inc.title)} (${loc(inc.zone)})`)
+      .join('\n');
+
+    openModal({
+      title: t('aiBriefBtn'),
+      bodyHtml: `<div id="ai-brief-body" style="white-space:pre-wrap;font-size:0.9rem;">${escapeHtml(t('aiThinking'))}</div>`,
+      async onMount(root) {
+        const box = root.querySelector('#ai-brief-body');
+        try {
+          const reply = await askGemini({
+            apiKey: s.geminiApiKey,
+            prompt: `Create a concise emergency dispatch briefing prioritizing these active winter incidents:\n${summaryList}`,
+            context: {
+              langName: langObj.label,
+              countryName: loc(country.name),
+              countryCode: country.code,
+              city: s.customLocation?.city || country.mapProfile?.city || 'Local',
+              tempC: s.weather.tempC,
+              windKmh: s.weather.windKmh,
+              incidentSummary: activeIncidents.length,
+            },
+          });
+          box.textContent = reply;
+        } catch (err) {
+          box.textContent = `Error: ${err.message}`;
+        }
+      },
+    });
   });
 }
