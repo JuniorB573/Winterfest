@@ -1051,6 +1051,32 @@ textarea {
   border-bottom: none;
 }
 
+.pin-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pin-input-wrap .form-control {
+  flex: 1;
+  min-width: 0;
+}
+.pin-eye-btn {
+  min-width: 42px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  cursor: pointer;
+  font-size: 1.05rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.pin-eye-btn:hover {
+  border-color: var(--primary);
+}
+
 /* Floating AI Assistant Robot */
 .assistant-root {
   position: fixed;

@@ -4,7 +4,23 @@ import { createTranslator } from './i18n.js';
 import { fetchLiveWeather } from './liveServices.js';
 
 const STORAGE_KEY = 'nordsecours_winterfest_state_v6';
-export const RESPONDER_DEMO_CODE = '1120';
+const RESPONDER_CODE_HASH = '8bcb58549cb0cbb4';
+
+function hashResponderPin(pin) {
+  const s = 'NS_WINTERFEST_2026:' + String(pin || '').trim();
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = ((h2 + c + ((h1 << 6) >>> 0) + (h1 >>> 2)) ^ 0x85ebca6b) >>> 0;
+  }
+  return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
+}
+
+export function verifyResponderCode(pin) {
+  return hashResponderPin(pin) === RESPONDER_CODE_HASH;
+}
 
 const defaultState = () => {
   const countryCode = detectCountryFromBrowser();

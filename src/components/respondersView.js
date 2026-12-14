@@ -1,7 +1,7 @@
 import { COUNTRIES } from '../countries.js';
 import { MARKER_TYPES } from '../data.js';
 import { listenButtonHtml } from '../speech.js';
-import { RESPONDER_DEMO_CODE, getState, loc, setState, t } from '../store.js';
+import { getState, loc, setState, t, verifyResponderCode } from '../store.js';
 import { escapeHtml, severityBadge, showToast, statusBadge, trustBadge } from '../ui.js';
 
 function priorityScore(marker) {
@@ -66,7 +66,10 @@ export function renderRespondersView(container) {
         <form id="responder-unlock-form" class="stack-sm">
           <div class="form-group" style="margin:0;">
             <label for="responder-pin-input">${escapeHtml(t('responderPinLabel'))}</label>
-            <input id="responder-pin-input" class="form-control mono" type="password" inputmode="numeric" placeholder="${escapeHtml(t('responderPinPlaceholder'))}" required />
+            <div class="pin-input-wrap">
+              <input id="responder-pin-input" class="form-control mono" type="password" inputmode="numeric" placeholder="${escapeHtml(t('responderPinPlaceholder'))}" required />
+              <button id="btn-toggle-pin-eye" class="pin-eye-btn" type="button" aria-label="${escapeHtml(t('responderTogglePinAria'))}" title="${escapeHtml(t('responderTogglePinAria'))}">👁️</button>
+            </div>
           </div>
           <div class="row-between" style="flex-wrap:wrap;">
             <span class="muted" style="font-size:0.82rem;">${escapeHtml(t('responderAuthNote'))}</span>
@@ -76,10 +79,19 @@ export function renderRespondersView(container) {
       </section>
     `;
 
+    const pinInput = container.querySelector('#responder-pin-input');
+    const eyeBtn = container.querySelector('#btn-toggle-pin-eye');
+    eyeBtn?.addEventListener('click', () => {
+      if (!pinInput) return;
+      const showing = pinInput.type === 'text';
+      pinInput.type = showing ? 'password' : 'text';
+      eyeBtn.textContent = showing ? '👁️' : '🙈';
+    });
+
     container.querySelector('#responder-unlock-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
-      const pin = container.querySelector('#responder-pin-input').value.trim();
-      if (pin === RESPONDER_DEMO_CODE) {
+      const pin = pinInput?.value.trim() || '';
+      if (verifyResponderCode(pin)) {
         setState({ responderUnlocked: true });
       } else {
         showToast(t('responderWrongPin'));
