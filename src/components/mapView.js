@@ -16,6 +16,7 @@ import { escapeHtml, openModal, severityBadge, showToast, statusBadge, trustBadg
 
 let isPlacingPin = false;
 let isSearchBandOpen = true;
+let isLocationPillVisible = true;
 let zoomLevel = 1;
 let pan = { x: 0, y: 0 };
 let leafletInstance = null;
@@ -531,14 +532,14 @@ export function renderMapView(container) {
       <section class="map-stage">
         <div class="map-toolbar">
           <div class="map-toolbar__group">
-            <span class="badge badge--info" style="background:var(--bg-elevated);border:1px solid var(--border);padding:6px 10px;">
-              ${country.flag} ${escapeHtml(activeCountryName)} • ${escapeHtml(activeCity)} (${escapeHtml(activeCoords)})
-              ${
-                state.customLocation
-                  ? `<button id="btn-clear-custom-loc" type="button" aria-label="Reset location" style="border:none;background:transparent;color:inherit;cursor:pointer;font-weight:800;padding:0 0 0 4px;">✕</button>`
-                  : ''
-              }
-            </span>
+            ${
+              isLocationPillVisible
+                ? `<span class="badge badge--info" style="background:var(--bg-elevated);border:1px solid var(--border);padding:6px 10px;gap:6px;">
+                     <span>${country.flag} ${escapeHtml(activeCountryName)} • ${escapeHtml(activeCity)} (${escapeHtml(activeCoords)})</span>
+                     <button id="btn-dismiss-location-pill" type="button" aria-label="Close" title="Close" style="border:none;background:transparent;color:inherit;cursor:pointer;font-weight:800;padding:0 2px;line-height:1;">✕</button>
+                   </span>`
+                : ''
+            }
             <button id="btn-toggle-mapmode" class="btn btn--ghost btn--sm" style="background:var(--bg-elevated)" type="button" ${!hasLeaflet || !isOnline ? 'disabled' : ''}>
               ${escapeHtml(effectiveMode === 'real' ? t('mapModeReal') : t('mapModeTactical'))}
             </button>
@@ -670,6 +671,7 @@ export function renderMapView(container) {
 
   const focusPlace = (place) => {
     pendingFocusZoom = { center: [place.lat, place.lon], zoom: 13 };
+    isLocationPillVisible = true;
     if (searchDropdown) searchDropdown.style.display = 'none';
     applyCustomLocation(place);
     showToast(t('mapSearchMovedToast', { place: place.name }));
@@ -777,8 +779,9 @@ export function renderMapView(container) {
     renderMapView(container);
   });
 
-  container.querySelector('#btn-clear-custom-loc')?.addEventListener('click', () => {
-    setState({ customLocation: null });
+  container.querySelector('#btn-dismiss-location-pill')?.addEventListener('click', () => {
+    isLocationPillVisible = false;
+    renderMapView(container);
   });
 
   searchForm?.addEventListener('submit', async (e) => {
