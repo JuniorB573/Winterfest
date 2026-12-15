@@ -49,3 +49,32 @@ export async function searchLocations(query, lang = 'en') {
     return [];
   }
 }
+
+export async function reverseGeocode(lat, lon, lang = 'en') {
+  try {
+    const baseLang = String(lang).split('-')[0];
+    const url =
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2` +
+      `&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}` +
+      `&zoom=12&accept-language=${encodeURIComponent(baseLang)}`;
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const addr = data?.address || {};
+    const city =
+      addr.city ||
+      addr.town ||
+      addr.village ||
+      addr.municipality ||
+      addr.suburb ||
+      addr.county ||
+      addr.state ||
+      '';
+    const country = addr.country || '';
+    const countryCode = (addr.country_code || '').toUpperCase();
+    if (!city && !country) return null;
+    return { city, country, countryCode };
+  } catch {
+    return null;
+  }
+}

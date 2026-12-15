@@ -1,8 +1,10 @@
-import { COUNTRIES } from '../countries.js';
+import { COUNTRIES, guessCountryFromCoords } from '../countries.js';
 import { MARKER_TYPES } from '../data.js';
-import { searchLocations } from '../liveServices.js';
+import { reverseGeocode, searchLocations } from '../liveServices.js';
 import { listenButtonHtml } from '../speech.js';
 import {
+  addMarkerReport,
+  adjustShelterOccupancy,
   applyCustomLocation,
   confirmMarkerOnce,
   flagMarkerOnce,
@@ -21,7 +23,16 @@ let zoomLevel = 1;
 let pan = { x: 0, y: 0 };
 let leafletInstance = null;
 let searchDebounceTimer = null;
+let reverseGeoTimer = null;
 let pendingFocusZoom = null;
+let lastStoreCenterKey = '';
+let viewportOverride = null;
+
+function isoToFlag(iso2) {
+  const code = String(iso2 || '').trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code)) return '🌍';
+  return String.fromCodePoint(...code.split('').map((c) => 127397 + c.charCodeAt(0)));
+}
 
 function normalizeSearch(str) {
   return String(str || '')
@@ -243,11 +254,7 @@ function openReportModal(coords = { x: 500, y: 320, lat: null, lng: null }) {
           assignedUnit: null,
         };
 
-        setState((prev) => ({
-          markers: [newMarker, ...prev.markers],
-          selectedMarkerId: newMarker.id,
-          mapFilter: 'all',
-        }));
+        addMarkerReport(newMarker);
         isPlacingPin = false;
         close();
         showToast(t('toastReportAdded'));
@@ -349,7 +356,9 @@ function mountLeafletMap(container, visibleMarkers, selectedId, state, center) {
   }
 
   const L = window.L;
-  const focusView = pendingFocusZoom || { center, zoom: 12 };
+  const fallbackCenter = viewportOverride ? [viewportOverride.lat, viewportOverride.lng] : center;
+  const fallbackZoom = viewportOverride ? viewportOverride.zoom : 12;
+  const focusView = pendingFocusZoom || { center: fallbackCenter, zoom: fallbackZoom };
   pendingFocusZoom = null;
   const map = L.map(mapEl, { zoomControl: false }).setView(focusView.center, focusView.zoom);
   leafletInstance = map;
@@ -385,6 +394,39 @@ function mountLeafletMap(container, visibleMarkers, selectedId, state, center) {
     const grid = latLngToGrid(e.latlng.lat, e.latlng.lng, center);
     openReportModal({ ...grid, lat: e.latlng.lat, lng: e.latlng.lng });
   });
+
+  map.on('moveend', () => {
+    const c = map.getCenter();
+    const movedDist = Math.abs(c.lat - focusView.center[0]) + Math.abs(c.lng - focusView.center[1]);
+    if (movedDist < 0.005 && !viewportOverride) return;
+
+    const approxCode = guessCountryFromCoords(c.lat, c.lng);
+    const approxCountry = COUNTRIES[approxCode] || COUNTRIES.INTL;
+    const fallbackText = `${approxCountry.flag} ${loc(approxCountry.name)} (${c.lat.toFixed(2)}, ${c.lng.toFixed(2)})`;
+    viewportOverride = {
+      lat: c.lat,
+      lng: c.lng,
+      zoom: map.getZoom(),
+      label: viewportOverride?.label || fallbackText,
+    };
+
+    const labelEl = container.querySelector('#map-location-label');
+    if (labelEl) labelEl.textContent = fallbackText;
+
+    clearTimeout(reverseGeoTimer);
+    reverseGeoTimer = setTimeout(async () => {
+      const geo = await reverseGeocode(c.lat, c.lng, state.lang);
+      const latest = map.getCenter();
+      if (Math.abs(latest.lat - c.lat) > 0.02 || Math.abs(latest.lng - c.lng) > 0.02) return;
+      const flag = geo?.countryCode ? isoToFlag(geo.countryCode) : approxCountry.flag;
+      const countryName = geo?.country || loc(approxCountry.name);
+      const cityPart = geo?.city ? ` • ${geo.city}` : '';
+      const fullLabel = `${flag} ${countryName}${cityPart} (${c.lat.toFixed(2)}, ${c.lng.toFixed(2)})`;
+      if (viewportOverride) viewportOverride.label = fullLabel;
+      const liveLabel = container.querySelector('#map-location-label');
+      if (liveLabel) liveLabel.textContent = fullLabel;
+    }, 500);
+  });
 }
 
 export function renderMapView(container) {
@@ -397,6 +439,12 @@ export function renderMapView(container) {
   const country = COUNTRIES[state.countryCode] || COUNTRIES.CA;
   const profile = country.mapProfile || COUNTRIES.INTL.mapProfile;
   const center = getActiveCenter();
+  const centerKey = `${state.countryCode}:${center[0].toFixed(4)},${center[1].toFixed(4)}`;
+  if (lastStoreCenterKey && lastStoreCenterKey !== centerKey) {
+    viewportOverride = null;
+  }
+  lastStoreCenterKey = centerKey;
+
   const hasLeaflet = typeof window.L !== 'undefined';
   const isOnline = navigator.onLine !== false;
   const effectiveMode = state.mapMode === 'real' && hasLeaflet && isOnline ? 'real' : 'tactical';
@@ -406,6 +454,8 @@ export function renderMapView(container) {
   const activeCoords = state.customLocation
     ? `${center[0].toFixed(2)}, ${center[1].toFixed(2)}`
     : profile.coords;
+  const pillLabelText =
+    viewportOverride?.label || `${country.flag} ${activeCountryName} • ${activeCity} (${activeCoords})`;
 
   const visibleMarkers = state.markers.filter((m) => {
     if (m.status === 'resolved' || m.status === 'flagged') return false;
@@ -535,7 +585,7 @@ export function renderMapView(container) {
             ${
               isLocationPillVisible
                 ? `<span class="badge badge--info" style="background:var(--bg-elevated);border:1px solid var(--border);padding:6px 10px;gap:6px;">
-                     <span>${country.flag} ${escapeHtml(activeCountryName)} • ${escapeHtml(activeCity)} (${escapeHtml(activeCoords)})</span>
+                     <span id="map-location-label">${escapeHtml(pillLabelText)}</span>
                      <button id="btn-dismiss-location-pill" type="button" aria-label="Close" title="Close" style="border:none;background:transparent;color:inherit;cursor:pointer;font-weight:800;padding:0 2px;line-height:1;">✕</button>
                    </span>`
                 : ''
@@ -546,7 +596,7 @@ export function renderMapView(container) {
             ${
               !isOnline
                 ? `<span class="badge badge--warning" style="padding:6px 10px;">${escapeHtml(t('offlineModeBadge'))}</span>`
-                : ''
+                : `<span class="badge ${state.syncMode === 'shared' ? 'badge--success' : 'badge--neutral'}" style="padding:6px 10px;">${escapeHtml(state.syncMode === 'shared' ? t('syncSharedBadge') : t('syncLocalBadge'))}</span>`
             }
           </div>
           <div class="map-toolbar__group">
@@ -671,6 +721,7 @@ export function renderMapView(container) {
 
   const focusPlace = (place) => {
     pendingFocusZoom = { center: [place.lat, place.lon], zoom: 13 };
+    viewportOverride = null;
     isLocationPillVisible = true;
     if (searchDropdown) searchDropdown.style.display = 'none';
     applyCustomLocation(place);
@@ -846,8 +897,11 @@ export function renderMapView(container) {
     renderMapView(container);
   });
   container.querySelector('#btn-zoom-reset')?.addEventListener('click', () => {
+    viewportOverride = null;
     if (effectiveMode === 'real' && leafletInstance) {
       leafletInstance.setView(center, 12);
+      const labelEl = container.querySelector('#map-location-label');
+      if (labelEl) labelEl.textContent = `${country.flag} ${activeCountryName} • ${activeCity} (${activeCoords})`;
       return;
     }
     zoomLevel = 1;
@@ -920,24 +974,12 @@ export function renderMapView(container) {
 
   container.querySelector('#btn-shelter-dec')?.addEventListener('click', () => {
     if (!selected) return;
-    setState((prev) => ({
-      markers: prev.markers.map((m) =>
-        m.id === selected.id && m.capacityUsed > 0
-          ? { ...m, capacityUsed: m.capacityUsed - 1 }
-          : m
-      ),
-    }));
+    adjustShelterOccupancy(selected.id, -1);
   });
 
   container.querySelector('#btn-reserve-spot')?.addEventListener('click', () => {
     if (!selected) return;
-    setState((prev) => ({
-      markers: prev.markers.map((m) =>
-        m.id === selected.id && m.capacityUsed < m.capacityMax
-          ? { ...m, capacityUsed: m.capacityUsed + 1 }
-          : m
-      ),
-    }));
+    adjustShelterOccupancy(selected.id, +1);
     showToast(t('toastShelterCheckedIn'));
   });
 

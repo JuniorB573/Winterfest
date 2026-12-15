@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nordsecours-offline-v12';
+const CACHE_NAME = 'nordsecours-offline-v14';
 const APP_SHELL = [
   './',
   './index.html',

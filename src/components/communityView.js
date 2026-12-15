@@ -1,5 +1,5 @@
 import { listenButtonHtml } from '../speech.js';
-import { getState, loc, setState, t } from '../store.js';
+import { addMutualAidPost, getState, loc, matchMutualAidPost, t } from '../store.js';
 import { escapeHtml, openModal, showToast } from '../ui.js';
 
 let aidFilter = 'all';
@@ -63,7 +63,7 @@ function openNewAidModal() {
           helper: null,
           time: { en: 'Just now', fr: "À l'instant" },
         };
-        setState((prev) => ({ mutualAid: [post, ...prev.mutualAid] }));
+        addMutualAidPost(post);
         close();
         showToast(t('toastAidPublished'));
       });
@@ -95,11 +95,7 @@ function openVolunteerModal(post) {
       root.querySelector('#volunteer-form')?.addEventListener('submit', (e) => {
         e.preventDefault();
         const name = root.querySelector('#vol-name').value.trim();
-        setState((prev) => ({
-          mutualAid: prev.mutualAid.map((p) =>
-            p.id === post.id ? { ...p, status: 'matched', helper: name } : p
-          ),
-        }));
+        matchMutualAidPost(post.id, name);
         close();
         showToast(t('toastVolConfirmed'));
       });

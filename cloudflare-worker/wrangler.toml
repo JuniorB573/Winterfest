@@ -2,6 +2,8 @@ name = "nordsecours-ai"
 main = "worker.js"
 compatibility_date = "2026-01-01"
 
-# Optional: uncomment to use built-in Cloudflare Workers AI without an external API key
-# [ai]
-# binding = "AI"
+# Bind a Cloudflare KV namespace named NORDSECOURS_KV in the Cloudflare Dashboard
+# (or uncomment and replace <YOUR_KV_NAMESPACE_ID> for Wrangler CLI deploys):
+# [[kv_namespaces]]
+# binding = "NORDSECOURS_KV"
+# id = "<YOUR_KV_NAMESPACE_ID>"

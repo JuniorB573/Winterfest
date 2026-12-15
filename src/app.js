@@ -339,5 +339,12 @@ window.addEventListener('offline', () => {
 });
 window.addEventListener('online', () => {
   render();
+  hydrateFromServerIfAvailable();
   syncActiveWeather();
 });
+
+setInterval(() => {
+  if (navigator.onLine !== false) {
+    hydrateFromServerIfAvailable();
+  }
+}, 20000);

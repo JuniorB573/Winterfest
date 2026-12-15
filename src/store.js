@@ -1,25 +1,51 @@
+import { DEFAULT_CLOUDFLARE_WORKER_URL } from './assistantKnowledge.js';
 import { COUNTRIES, LANGUAGES, detectCountryFromBrowser } from './countries.js';
 import { INITIAL_CHECKLISTS } from './data.js';
 import { createTranslator } from './i18n.js';
 import { fetchLiveWeather } from './liveServices.js';
 
 const STORAGE_KEY = 'nordsecours_winterfest_state_v6';
-const RESPONDER_CODE_HASH = '8bcb58549cb0cbb4';
+const CLIENT_ID_KEY = 'nordsecours_client_id';
+const RESPONDER_TOKEN_KEY = 'nordsecours_responder_token';
 
-function hashResponderPin(pin) {
-  const s = 'NS_WINTERFEST_2026:' + String(pin || '').trim();
-  let h1 = 0x811c9dc5;
-  let h2 = 0x9e3779b9;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
-    h2 = ((h2 + c + ((h1 << 6) >>> 0) + (h1 >>> 2)) ^ 0x85ebca6b) >>> 0;
-  }
-  return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
+function getApiBase() {
+  if (typeof window === 'undefined') return '';
+  const host = window.location.hostname;
+  if (host === '127.0.0.1' || host === 'localhost') return '';
+  return String(DEFAULT_CLOUDFLARE_WORKER_URL || '').replace(/\/+$/, '');
 }
 
-export function verifyResponderCode(pin) {
-  return hashResponderPin(pin) === RESPONDER_CODE_HASH;
+function getClientId() {
+  try {
+    let id = localStorage.getItem(CLIENT_ID_KEY);
+    if (!id) {
+      id =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `c-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem(CLIENT_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return 'anon';
+  }
+}
+
+function getResponderToken() {
+  try {
+    return sessionStorage.getItem(RESPONDER_TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function setResponderToken(token) {
+  try {
+    if (token) sessionStorage.setItem(RESPONDER_TOKEN_KEY, token);
+    else sessionStorage.removeItem(RESPONDER_TOKEN_KEY);
+  } catch {
+    // Ignore storage issues
+  }
 }
 
 const defaultState = () => {
@@ -41,7 +67,8 @@ const defaultState = () => {
     markers: [],
     votedIds: [],
     flaggedIds: [],
-    responderUnlocked: false,
+    responderUnlocked: Boolean(getResponderToken()),
+    syncMode: 'local', // 'shared' | 'local' | 'offline'
     checklists: structuredClone(INITIAL_CHECKLISTS),
     mutualAid: [],
     units: [],
@@ -75,6 +102,7 @@ function loadState() {
       ...parsed,
       lang: validLang,
       countryCode: COUNTRIES[parsed.countryCode] ? parsed.countryCode : base.countryCode,
+      responderUnlocked: Boolean(getResponderToken()),
       markers: Array.isArray(parsed.markers) ? parsed.markers : [],
       mutualAid: Array.isArray(parsed.mutualAid) ? parsed.mutualAid : [],
       units: Array.isArray(parsed.units) ? parsed.units : [],
@@ -110,65 +138,87 @@ export function getActiveCenter() {
   return country.mapProfile?.center || [45.5017, -73.5673];
 }
 
-function persist() {
+function saveLocal() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const { syncMode, responderUnlocked, ...persistable } = state;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(persistable));
   } catch {
     // Ignore storage quota issues
   }
-  if (window.location.protocol.startsWith('http')) {
-    fetch('/api/state', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        schemaVersion: 6,
-        lang: state.lang,
-        countryCode: state.countryCode,
-        customLocation: state.customLocation,
-        markers: state.markers,
-        mutualAid: state.mutualAid,
-        units: state.units,
-        customBannerText: state.customBannerText,
-        bannerVisible: state.bannerVisible,
-      }),
-    }).catch(() => {
-      // Static mode fallback: silent no-op
-    });
-  }
+}
+
+function applySharedSnapshot(remote) {
+  if (!remote || remote.schemaVersion !== 6 || !Array.isArray(remote.markers)) return;
+  const nextSyncMode = remote.kvConfigured === false ? 'local' : 'shared';
+  state = {
+    ...state,
+    syncMode: nextSyncMode,
+    markers: remote.markers,
+    mutualAid: Array.isArray(remote.mutualAid) ? remote.mutualAid : state.mutualAid,
+    units: Array.isArray(remote.units) ? remote.units : state.units,
+    customBannerText: remote.customBannerText ?? null,
+    bannerVisible:
+      typeof remote.bannerVisible === 'boolean' ? remote.bannerVisible : state.bannerVisible,
+  };
+  saveLocal();
+  listeners.forEach((fn) => fn(state));
 }
 
 export async function hydrateFromServerIfAvailable() {
   if (!window.location.protocol.startsWith('http')) return;
+  if (navigator.onLine === false) {
+    if (state.syncMode !== 'offline') {
+      state = { ...state, syncMode: 'offline' };
+      listeners.forEach((fn) => fn(state));
+    }
+    return;
+  }
+  const base = getApiBase();
   try {
-    const res = await fetch('/api/state', { cache: 'no-store' });
+    const res = await fetch(`${base}/api/state`, { cache: 'no-store' });
     if (!res.ok) return;
     const remote = await res.json();
     if (remote && remote.schemaVersion === 6 && Array.isArray(remote.markers)) {
-      state = {
-        ...state,
-        lang: LANGUAGES[remote.lang] ? remote.lang : state.lang,
-        countryCode: COUNTRIES[remote.countryCode] ? remote.countryCode : state.countryCode,
-        customLocation: remote.customLocation ?? state.customLocation,
-        markers: remote.markers,
-        mutualAid: Array.isArray(remote.mutualAid) ? remote.mutualAid : state.mutualAid,
-        units: Array.isArray(remote.units) ? remote.units : state.units,
-        customBannerText: remote.customBannerText ?? state.customBannerText,
-        bannerVisible:
-          typeof remote.bannerVisible === 'boolean' ? remote.bannerVisible : state.bannerVisible,
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      applySharedSnapshot(remote);
+    } else if (remote && remote.kvConfigured === false) {
+      state = { ...state, syncMode: 'local' };
       listeners.forEach((fn) => fn(state));
     }
   } catch {
-    // Running statically without Python backend
+    // Offline or API unreachable; stay in local mode
   }
 }
 
 export function setState(updater) {
   const patch = typeof updater === 'function' ? updater(state) : updater;
   state = { ...state, ...patch };
-  persist();
+  saveLocal();
   listeners.forEach((fn) => fn(state));
+}
+
+async function postCitizenAction(payload) {
+  if (!window.location.protocol.startsWith('http') || navigator.onLine === false) return;
+  try {
+    const res = await fetch(`${getApiBase()}/api/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...payload, clientId: getClientId() }),
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data?.state) applySharedSnapshot({ ...data.state, kvConfigured: data.kvConfigured });
+  } catch {
+    // Keep optimistic local update
+  }
+}
+
+export function addMarkerReport(marker) {
+  setState((prev) => ({
+    markers: [marker, ...prev.markers],
+    selectedMarkerId: marker.id,
+    mapFilter: 'all',
+  }));
+  postCitizenAction({ type: 'add_marker', marker });
 }
 
 export function confirmMarkerOnce(markerId) {
@@ -179,6 +229,7 @@ export function confirmMarkerOnce(markerId) {
       m.id === markerId ? { ...m, confirmations: (m.confirmations || 0) + 1 } : m
     ),
   }));
+  postCitizenAction({ type: 'confirm_marker', markerId });
   return true;
 }
 
@@ -196,7 +247,96 @@ export function flagMarkerOnce(markerId) {
       };
     }),
   }));
+  postCitizenAction({ type: 'flag_marker', markerId });
   return true;
+}
+
+export function adjustShelterOccupancy(markerId, delta) {
+  setState((prev) => ({
+    markers: prev.markers.map((m) => {
+      if (m.id !== markerId || m.type !== 'shelter' || !m.capacityMax) return m;
+      const nextUsed = Math.max(0, Math.min(m.capacityMax, (m.capacityUsed || 0) + delta));
+      return { ...m, capacityUsed: nextUsed };
+    }),
+  }));
+  postCitizenAction({ type: 'adjust_shelter', markerId, delta });
+}
+
+export function addMutualAidPost(post) {
+  setState((prev) => ({ mutualAid: [post, ...prev.mutualAid] }));
+  postCitizenAction({ type: 'add_aid', post });
+}
+
+export function matchMutualAidPost(postId, helper) {
+  setState((prev) => ({
+    mutualAid: prev.mutualAid.map((p) =>
+      p.id === postId ? { ...p, status: 'matched', helper } : p
+    ),
+  }));
+  postCitizenAction({ type: 'match_aid', postId, helper });
+}
+
+export async function authenticateResponder(code) {
+  if (navigator.onLine === false) {
+    return { ok: false, reason: 'offline' };
+  }
+  try {
+    const res = await fetch(`${getApiBase()}/api/responder/auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: String(code || '').trim() }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.ok && data?.token) {
+      setResponderToken(data.token);
+      setState({ responderUnlocked: true });
+      await hydrateFromServerIfAvailable();
+      return { ok: true };
+    }
+    if (res.status === 503) return { ok: false, reason: 'not_configured' };
+    return { ok: false, reason: 'invalid' };
+  } catch {
+    return { ok: false, reason: 'offline' };
+  }
+}
+
+export function lockResponderHq() {
+  setResponderToken('');
+  setState({ responderUnlocked: false });
+}
+
+export async function dispatchResponderAction(payload, optimisticUpdater) {
+  const token = getResponderToken();
+  if (!token) {
+    lockResponderHq();
+    return { ok: false, reason: 'unauthorized' };
+  }
+  if (optimisticUpdater) {
+    setState(optimisticUpdater);
+  }
+  try {
+    const res = await fetch(`${getApiBase()}/api/responder/action`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    if (res.status === 401) {
+      lockResponderHq();
+      await hydrateFromServerIfAvailable();
+      return { ok: false, reason: 'unauthorized' };
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.state) {
+      applySharedSnapshot({ ...data.state, kvConfigured: data.kvConfigured });
+      return { ok: true };
+    }
+    return { ok: false, reason: data?.error || 'error' };
+  } catch {
+    return { ok: false, reason: 'offline' };
+  }
 }
 
 export async function syncActiveWeather() {

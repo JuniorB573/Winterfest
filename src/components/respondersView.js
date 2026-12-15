@@ -1,7 +1,15 @@
 import { COUNTRIES } from '../countries.js';
 import { MARKER_TYPES } from '../data.js';
 import { listenButtonHtml } from '../speech.js';
-import { getState, loc, setState, t, verifyResponderCode } from '../store.js';
+import {
+  authenticateResponder,
+  dispatchResponderAction,
+  getState,
+  loc,
+  lockResponderHq,
+  setState,
+  t,
+} from '../store.js';
 import { escapeHtml, severityBadge, showToast, statusBadge, trustBadge } from '../ui.js';
 
 function priorityScore(marker) {
@@ -88,13 +96,21 @@ export function renderRespondersView(container) {
       eyeBtn.textContent = showing ? '👁️' : '🙈';
     });
 
-    container.querySelector('#responder-unlock-form')?.addEventListener('submit', (e) => {
+    container.querySelector('#responder-unlock-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const pin = pinInput?.value.trim() || '';
-      if (verifyResponderCode(pin)) {
-        setState({ responderUnlocked: true });
-      } else {
-        showToast(t('responderWrongPin'));
+      const submitBtn = container.querySelector('#responder-unlock-form button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
+      const result = await authenticateResponder(pin);
+      if (submitBtn) submitBtn.disabled = false;
+      if (!result.ok) {
+        if (result.reason === 'not_configured') {
+          showToast(t('responderServerNotConfigured'));
+        } else if (result.reason === 'offline') {
+          showToast(t('responderAuthOffline'));
+        } else {
+          showToast(t('responderWrongPin'));
+        }
       }
     });
     return;
@@ -246,20 +262,35 @@ export function renderRespondersView(container) {
     </section>
   `;
 
+  const runAction = async (payload, optimisticUpdater, successMsg = '') => {
+    const res = await dispatchResponderAction(payload, optimisticUpdater);
+    if (!res.ok && res.reason === 'unauthorized') {
+      showToast(t('responderSessionExpired'));
+      return;
+    }
+    if (successMsg) showToast(successMsg);
+  };
+
   container.querySelector('#btn-lock-hq')?.addEventListener('click', () => {
-    setState({ responderUnlocked: false });
+    lockResponderHq();
   });
 
   container.querySelector('#broadcast-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const text = container.querySelector('#broadcast-input').value.trim();
     if (!text) return;
-    setState({ customBannerText: text, bannerVisible: true });
-    showToast(t('toastBroadcastSent'));
+    runAction(
+      { type: 'broadcast', text },
+      { customBannerText: text, bannerVisible: true },
+      t('toastBroadcastSent')
+    );
   });
 
   container.querySelector('#btn-clear-broadcast')?.addEventListener('click', () => {
-    setState({ customBannerText: null, bannerVisible: false });
+    runAction(
+      { type: 'clear_broadcast' },
+      { customBannerText: null, bannerVisible: false }
+    );
   });
 
   container.querySelector('#add-unit-form')?.addEventListener('submit', (e) => {
@@ -268,38 +299,41 @@ export function renderRespondersView(container) {
     const type = container.querySelector('#unit-role-input').value.trim();
     const zone = container.querySelector('#unit-zone-input').value.trim();
     if (!name || !type || !zone) return;
-    setState((prev) => ({
-      units: [
-        ...prev.units,
-        {
-          id: 'u-' + Date.now(),
-          name,
-          type,
-          zone,
-          statusKey: 'statusAvailable',
-        },
-      ],
-    }));
-    showToast(t('toastUnitAdded'));
+    const unit = {
+      id: 'u-' + Date.now(),
+      name,
+      type,
+      zone,
+      statusKey: 'statusAvailable',
+    };
+    runAction(
+      { type: 'add_unit', unit },
+      (prev) => ({ units: [...prev.units, unit] }),
+      t('toastUnitAdded')
+    );
   });
 
   container.querySelectorAll('[data-unit-status]').forEach((select) => {
     select.addEventListener('change', () => {
       const id = select.getAttribute('data-unit-status');
       const statusKey = select.value;
-      setState((prev) => ({
-        units: prev.units.map((u) => (u.id === id ? { ...u, statusKey } : u)),
-      }));
+      runAction(
+        { type: 'update_unit_status', unitId: id, statusKey },
+        (prev) => ({
+          units: prev.units.map((u) => (u.id === id ? { ...u, statusKey } : u)),
+        })
+      );
     });
   });
 
   container.querySelectorAll('[data-remove-unit]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-remove-unit');
-      setState((prev) => ({
-        units: prev.units.filter((u) => u.id !== id),
-      }));
-      showToast(t('toastUnitRemoved'));
+      runAction(
+        { type: 'remove_unit', unitId: id },
+        (prev) => ({ units: prev.units.filter((u) => u.id !== id) }),
+        t('toastUnitRemoved')
+      );
     });
   });
 
@@ -307,72 +341,85 @@ export function renderRespondersView(container) {
     select.addEventListener('change', () => {
       const id = select.getAttribute('data-assign-unit');
       const unit = select.value || null;
-      setState((prev) => ({
-        markers: prev.markers.map((m) =>
-          m.id === id
-            ? {
-                ...m,
-                assignedUnit: unit,
-                status: unit && m.status === 'open' ? 'in_progress' : m.status,
-                updatedAt: { en: 'Just now', fr: "À l'instant" },
-              }
-            : m
-        ),
-      }));
-      showToast(unit ? t('toastUnitAssigned', { unit }) : t('toastUnitCleared'));
+      runAction(
+        { type: 'assign_unit', markerId: id, unit },
+        (prev) => ({
+          markers: prev.markers.map((m) =>
+            m.id === id
+              ? {
+                  ...m,
+                  assignedUnit: unit,
+                  status: unit && m.status === 'open' ? 'in_progress' : m.status,
+                  updatedAt: { en: 'Just now', fr: "À l'instant" },
+                }
+              : m
+          ),
+        }),
+        unit ? t('toastUnitAssigned', { unit }) : t('toastUnitCleared')
+      );
     });
   });
 
   container.querySelectorAll('[data-verify-inc]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-verify-inc');
-      setState((prev) => ({
-        markers: prev.markers.map((m) =>
-          m.id === id
-            ? {
-                ...m,
-                verifiedByResponder: true,
-                status: m.status === 'flagged' ? 'open' : m.status,
-                updatedAt: { en: 'Just now', fr: "À l'instant" },
-              }
-            : m
-        ),
-      }));
-      showToast(t('toastVerifiedOfficial'));
+      runAction(
+        { type: 'verify_marker', markerId: id },
+        (prev) => ({
+          markers: prev.markers.map((m) =>
+            m.id === id
+              ? {
+                  ...m,
+                  verifiedByResponder: true,
+                  status: m.status === 'flagged' ? 'open' : m.status,
+                  updatedAt: { en: 'Just now', fr: "À l'instant" },
+                }
+              : m
+          ),
+        }),
+        t('toastVerifiedOfficial')
+      );
     });
   });
 
   container.querySelectorAll('[data-reject-inc]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-reject-inc');
-      setState((prev) => ({
-        markers: prev.markers.filter((m) => m.id !== id),
-      }));
-      showToast(t('toastRejectedFake'));
+      runAction(
+        { type: 'reject_marker', markerId: id },
+        (prev) => ({ markers: prev.markers.filter((m) => m.id !== id) }),
+        t('toastRejectedFake')
+      );
     });
   });
 
   container.querySelectorAll('[data-resolve-inc]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-resolve-inc');
-      setState((prev) => ({
-        markers: prev.markers.map((m) =>
-          m.id === id ? { ...m, status: 'resolved', updatedAt: { en: 'Resolved', fr: 'Résolu' } } : m
-        ),
-      }));
-      showToast(t('toastResolved'));
+      runAction(
+        { type: 'resolve_marker', markerId: id },
+        (prev) => ({
+          markers: prev.markers.map((m) =>
+            m.id === id ? { ...m, status: 'resolved', updatedAt: { en: 'Resolved', fr: 'Résolu' } } : m
+          ),
+        }),
+        t('toastResolved')
+      );
     });
   });
 
   container.querySelectorAll('[data-reopen-inc]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-reopen-inc');
-      setState((prev) => ({
-        markers: prev.markers.map((m) =>
-          m.id === id ? { ...m, status: 'open', updatedAt: { en: 'Reopened', fr: 'Rouvert' } } : m
-        ),
-      }));
-      showToast(t('toastReopened'));
+      runAction(
+        { type: 'reopen_marker', markerId: id },
+        (prev) => ({
+          markers: prev.markers.map((m) =>
+            m.id === id ? { ...m, status: 'open', updatedAt: { en: 'Reopened', fr: 'Rouvert' } } : m
+          ),
+        }),
+        t('toastReopened')
+      );
     });
   });
 
