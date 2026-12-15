@@ -400,15 +400,29 @@ async function discoverGeminiModels(apiKey) {
       (m) =>
         Array.isArray(m.supportedGenerationMethods) &&
         m.supportedGenerationMethods.includes('generateContent') &&
-        /gemini/i.test(m.name || '')
+        /gemini/i.test(m.name || '') &&
+        !/tts|image|audio|robotics|computer-use|embedding|aqa/i.test(m.name || '')
     )
-    .sort((a, b) => (/flash/i.test(b.name) ? 1 : 0) - (/flash/i.test(a.name) ? 1 : 0))
-    .slice(0, 2)
+    .sort((a, b) => {
+      const score = (name) =>
+        (/gemini-2\.5-flash$/i.test(name) ? 5 : 0) +
+        (/gemini-flash-latest/i.test(name) ? 4 : 0) +
+        (/gemini-2\.0-flash$/i.test(name) ? 3 : 0) +
+        (/flash/i.test(name) && !/preview/i.test(name) ? 2 : 0) +
+        (/flash/i.test(name) ? 1 : 0);
+      return score(b.name) - score(a.name);
+    })
+    .slice(0, 4)
     .map((m) => String(m.name).replace(/^models\//, ''));
 }
 
 async function callGemini(apiKey, userMessage, preferredModel) {
-  const preset = [preferredModel, 'gemini-2.5-flash', 'gemini-2.0-flash'].filter(Boolean);
+  const preset = [
+    preferredModel,
+    'gemini-flash-latest',
+    'gemini-2.5-flash',
+    'gemini-2.0-flash',
+  ].filter(Boolean);
 
   const tried = new Set();
   let lastError = 'Gemini request failed';
