@@ -376,14 +376,19 @@ function applyResponderAction(state, body) {
 async function postGeminiModel(apiKey, model, userMessage) {
   const cleanModel = String(model).replace(/^models\//, '');
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const generationConfig = {
+    temperature: 0.3,
+    maxOutputTokens: 350,
+    ...(cleanModel.includes('2.5') ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+  };
   return fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    signal: AbortSignal.timeout(7000),
+    signal: AbortSignal.timeout(15000),
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
       contents: [{ role: 'user', parts: [{ text: userMessage }] }],
-      generationConfig: { temperature: 0.3, maxOutputTokens: 350 },
+      generationConfig,
     }),
   });
 }
