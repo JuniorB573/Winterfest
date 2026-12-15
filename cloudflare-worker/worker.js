@@ -424,13 +424,15 @@ async function discoverGeminiModels(apiKey) {
 async function callGemini(apiKey, userMessage, preferredModel) {
   const preset = [
     preferredModel,
-    'gemini-flash-latest',
     'gemini-2.5-flash',
     'gemini-2.0-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-flash-latest',
   ].filter(Boolean);
 
   const tried = new Set();
   let lastError = 'Gemini request failed';
+  const isRetryable = (status) => status === 404 || status === 429 || status === 503 || status === 400;
 
   for (const model of preset) {
     if (tried.has(model)) continue;
@@ -442,7 +444,7 @@ async function callGemini(apiKey, userMessage, preferredModel) {
     }
     const errText = await res.text().catch(() => '');
     lastError = `Gemini HTTP ${res.status} (${model}): ${errText.slice(0, 180)}`;
-    if (res.status !== 404) throw new Error(lastError);
+    if (!isRetryable(res.status)) throw new Error(lastError);
   }
 
   const discovered = await discoverGeminiModels(apiKey);
@@ -456,7 +458,7 @@ async function callGemini(apiKey, userMessage, preferredModel) {
     }
     const errText = await res.text().catch(() => '');
     lastError = `Gemini HTTP ${res.status} (${model}): ${errText.slice(0, 180)}`;
-    if (res.status !== 404) throw new Error(lastError);
+    if (!isRetryable(res.status)) throw new Error(lastError);
   }
 
   throw new Error(lastError);
