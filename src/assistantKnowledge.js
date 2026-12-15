@@ -232,7 +232,7 @@ export async function askAssistant({ question, lang, context }) {
   const endpoint = String(DEFAULT_CLOUDFLARE_WORKER_URL || '').trim();
   if (endpoint && navigator.onLine !== false) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    const timer = setTimeout(() => controller.abort(), 14000);
     try {
       const res = await fetch(endpoint, {
         method: 'POST',

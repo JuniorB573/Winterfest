@@ -61,12 +61,25 @@ function stripInternalVotes(state) {
   };
 }
 
+function getKvStore(env) {
+  if (!env || typeof env !== 'object') return null;
+  if (env.NORDSECOURS_KV && typeof env.NORDSECOURS_KV.get === 'function') {
+    return env.NORDSECOURS_KV;
+  }
+  return (
+    Object.values(env).find(
+      (v) => v && typeof v === 'object' && typeof v.get === 'function' && typeof v.put === 'function'
+    ) || null
+  );
+}
+
 async function readSharedState(env) {
-  if (!env.NORDSECOURS_KV) {
+  const kv = getKvStore(env);
+  if (!kv) {
     return { state: emptySharedState(), kvConfigured: false };
   }
   try {
-    const raw = await env.NORDSECOURS_KV.get(KV_KEY, 'json');
+    const raw = await kv.get(KV_KEY, 'json');
     if (raw && raw.schemaVersion === 6) {
       return {
         state: {
@@ -86,9 +99,10 @@ async function readSharedState(env) {
 }
 
 async function writeSharedState(env, nextState) {
-  if (!env.NORDSECOURS_KV) return false;
+  const kv = getKvStore(env);
+  if (!kv) return false;
   nextState.updatedAt = new Date().toISOString();
-  await env.NORDSECOURS_KV.put(KV_KEY, JSON.stringify(nextState));
+  await kv.put(KV_KEY, JSON.stringify(nextState));
   return true;
 }
 
@@ -365,6 +379,7 @@ async function postGeminiModel(apiKey, model, userMessage) {
   return fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(7000),
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
       contents: [{ role: 'user', parts: [{ text: userMessage }] }],
@@ -375,7 +390,8 @@ async function postGeminiModel(apiKey, model, userMessage) {
 
 async function discoverGeminiModels(apiKey) {
   const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
+    { signal: AbortSignal.timeout(6000) }
   );
   if (!res.ok) return [];
   const data = await res.json();
@@ -387,17 +403,12 @@ async function discoverGeminiModels(apiKey) {
         /gemini/i.test(m.name || '')
     )
     .sort((a, b) => (/flash/i.test(b.name) ? 1 : 0) - (/flash/i.test(a.name) ? 1 : 0))
+    .slice(0, 2)
     .map((m) => String(m.name).replace(/^models\//, ''));
 }
 
 async function callGemini(apiKey, userMessage, preferredModel) {
-  const preset = [
-    preferredModel,
-    'gemini-2.5-flash',
-    'gemini-2.0-flash',
-    'gemini-2.5-flash-lite',
-    'gemini-1.5-flash',
-  ].filter(Boolean);
+  const preset = [preferredModel, 'gemini-2.5-flash', 'gemini-2.0-flash'].filter(Boolean);
 
   const tried = new Set();
   let lastError = 'Gemini request failed';
@@ -426,6 +437,7 @@ async function callGemini(apiKey, userMessage, preferredModel) {
     }
     const errText = await res.text().catch(() => '');
     lastError = `Gemini HTTP ${res.status} (${model}): ${errText.slice(0, 180)}`;
+    if (res.status !== 404) throw new Error(lastError);
   }
 
   throw new Error(lastError);
@@ -473,7 +485,7 @@ export default {
 
     // 2. Citizen public actions (saved to shared KV)
     if (request.method === 'POST' && path === '/api/action') {
-      if (!env.NORDSECOURS_KV) {
+      if (!getKvStore(env)) {
         return jsonResponse({ ok: false, kvConfigured: false, error: 'NORDSECOURS_KV not bound' }, 503, origin);
       }
       const body = await request.json().catch(() => null);
@@ -510,7 +522,7 @@ export default {
       if (!isAuthed) {
         return jsonResponse({ ok: false, error: 'Unauthorized' }, 401, origin);
       }
-      if (!env.NORDSECOURS_KV) {
+      if (!getKvStore(env)) {
         return jsonResponse({ ok: false, kvConfigured: false, error: 'NORDSECOURS_KV not bound' }, 503, origin);
       }
       const body = await request.json().catch(() => null);
