@@ -363,14 +363,10 @@ function mountLeafletMap(container, visibleMarkers, selectedId, state, center) {
   const map = L.map(mapEl, { zoomControl: false }).setView(focusView.center, focusView.zoom);
   leafletInstance = map;
 
-  const tileUrl = state.polarTheme
-    ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-    : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-  const tileAttr = state.polarTheme
-    ? '&copy; OpenStreetMap &copy; CARTO'
-    : '&copy; OpenStreetMap contributors';
-
-  L.tileLayer(tileUrl, { attribution: tileAttr, maxZoom: 18 }).addTo(map);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors',
+    maxZoom: 19,
+  }).addTo(map);
 
   visibleMarkers.forEach((m) => {
     const meta = MARKER_TYPES[m.type] || MARKER_TYPES.ice;
