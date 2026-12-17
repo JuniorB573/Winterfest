@@ -733,6 +733,16 @@ body.theme-polar .leaflet-control-attribution a {
   outline: 2px solid var(--primary);
   border-color: transparent;
 }
+.form-control.is-invalid {
+  border-color: var(--danger);
+  outline: 2px solid rgba(220, 38, 38, 0.22);
+}
+.field-error {
+  color: var(--danger);
+  font-size: 0.78rem;
+  font-weight: 700;
+  margin-top: 3px;
+}
 
 /* Modals */
 .modal-root {

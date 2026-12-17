@@ -8,7 +8,8 @@
 const KV_KEY = 'shared_state_v6';
 
 const SYSTEM_PROMPT = `You are the official NordSecours Winterfest guide assistant.
-Answer concisely in the user's language (French or English) using ONLY verified NordSecours features:
+CRITICAL LANGUAGE RULE: Answer strictly and 100% in the exact requested Language (French, English, German, Dutch, or Italian — matching the requested Language code/name). Never mix languages or fall back to another language.
+Use ONLY verified NordSecours features:
 - Map & Reports: Uses real OpenStreetMap streets via Leaflet (free, no key) online, and falls back automatically to the built-in SVG Tactical Map offline (sw.js).
 - Map Search: Users can search any report, shelter, street, or city in the map search bar with fuzzy/similarity suggestions.
 - Reporting: Citizens click "+ Report on Map" then click the map to add Black ice, Power outage, Mutual aid, or Heated shelter pins (with optional max shelter capacity).
@@ -188,7 +189,7 @@ function applyCitizenAction(state, body) {
       votedClients: [clientId],
       flaggedClients: [],
       verifiedByResponder: false,
-      updatedAt: { en: 'Just now', fr: "À l'instant" },
+      updatedAt: { en: 'Just now', fr: "À l'instant", de: 'Gerade eben', nl: 'Zojuist', it: 'Adesso' },
       assignedUnit: null,
     };
     if (!sanitized.title) return { ok: false, error: 'Title required' };
@@ -251,7 +252,7 @@ function applyCitizenAction(state, body) {
       details: String(p.details || '').slice(0, 600),
       status: 'open',
       helper: null,
-      time: { en: 'Just now', fr: "À l'instant" },
+      time: { en: 'Just now', fr: "À l'instant", de: 'Gerade eben', nl: 'Zojuist', it: 'Adesso' },
     };
     if (!sanitized.title || !sanitized.author) return { ok: false, error: 'Fields required' };
     state.mutualAid = [sanitized, ...state.mutualAid].slice(0, 300);
@@ -296,7 +297,7 @@ function applyResponderAction(state, body) {
             ...m,
             verifiedByResponder: true,
             status: m.status === 'flagged' ? 'open' : m.status,
-            updatedAt: { en: 'Just now', fr: "À l'instant" },
+            updatedAt: { en: 'Just now', fr: "À l'instant", de: 'Gerade eben', nl: 'Zojuist', it: 'Adesso' },
           }
         : m
     );
@@ -312,7 +313,7 @@ function applyResponderAction(state, body) {
   if (type === 'resolve_marker') {
     const id = String(body?.markerId || '');
     state.markers = state.markers.map((m) =>
-      m.id === id ? { ...m, status: 'resolved', updatedAt: { en: 'Resolved', fr: 'Résolu' } } : m
+      m.id === id ? { ...m, status: 'resolved', updatedAt: { en: 'Resolved', fr: 'Résolu', de: 'Gelöst', nl: 'Opgelost', it: 'Risolto' } } : m
     );
     return { ok: true };
   }
@@ -320,7 +321,7 @@ function applyResponderAction(state, body) {
   if (type === 'reopen_marker') {
     const id = String(body?.markerId || '');
     state.markers = state.markers.map((m) =>
-      m.id === id ? { ...m, status: 'open', updatedAt: { en: 'Reopened', fr: 'Rouvert' } } : m
+      m.id === id ? { ...m, status: 'open', updatedAt: { en: 'Reopened', fr: 'Rouvert', de: 'Wiedereröffnet', nl: 'Heropend', it: 'Riaperto' } } : m
     );
     return { ok: true };
   }
@@ -334,7 +335,7 @@ function applyResponderAction(state, body) {
             ...m,
             assignedUnit: unit,
             status: unit && m.status === 'open' ? 'in_progress' : m.status,
-            updatedAt: { en: 'Just now', fr: "À l'instant" },
+            updatedAt: { en: 'Just now', fr: "À l'instant", de: 'Gerade eben', nl: 'Zojuist', it: 'Adesso' },
           }
         : m
     );
@@ -565,9 +566,10 @@ export default {
           return jsonResponse({ error: 'Missing question' }, 400, origin);
         }
 
-        const lang = String(body?.lang || 'fr');
+        const lang = String(body?.lang || 'en');
+        const langName = String(body?.langName || lang);
         const ctx = body?.context ? JSON.stringify(body.context) : '{}';
-        const prompt = `Language: ${lang}\nApp context: ${ctx}\nUser question: ${question}`;
+        const prompt = `Requested Language: ${langName} [${lang}]\nApp context: ${ctx}\nUser question: ${question}\nReply strictly in ${langName}.`;
 
         const apiKey = String(env.GEMINI_API_KEY || env.AI_API_KEY || '').trim();
         let answer = '';

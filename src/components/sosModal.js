@@ -73,7 +73,7 @@ export function openSosModal() {
           </div>
         </div>
 
-        <form id="medical-id-form" class="card stack-sm">
+        <form id="medical-id-form" class="card stack-sm" novalidate>
           <strong>${escapeHtml(t('medFormTitle'))}</strong>
           <div class="grid-2">
             <div class="form-group" style="margin:0;">

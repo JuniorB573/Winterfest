@@ -35,9 +35,30 @@ export const COUNTRIES = {
       ],
     },
     numbers: [
-      { number: '911', icon: '🚨', label: { en: '911 • Police / Fire / EMS', fr: '911 • Urgences (Police/Pompiers/SAMU)' }, primary: true },
-      { number: '811', icon: '🩺', label: { en: '811 • Health Info', fr: '811 • Info-Santé' }, primary: false },
-      { number: '211', icon: '🏠', label: { en: '211 • Cold Shelters', fr: '211 • Abris & Entraide' }, primary: false },
+      {
+        number: '911',
+        icon: '🚨',
+        label: {
+          en: '911 • Police / Fire / EMS',
+          fr: '911 • Urgences (Police/Pompiers/SAMU)',
+          de: '911 • Polizei / Feuerwehr / Rettung',
+          nl: '911 • Politie / Brandweer / Ambulance',
+          it: '911 • Polizia / Vigili del Fuoco / Emergenza',
+        },
+        primary: true,
+      },
+      {
+        number: '811',
+        icon: '🩺',
+        label: { en: '811 • Health Info', fr: '811 • Info-Santé', de: '811 • Gesundheitsinfo', nl: '811 • Gezondheidsinfo', it: '811 • Info Salute' },
+        primary: false,
+      },
+      {
+        number: '211',
+        icon: '🏠',
+        label: { en: '211 • Cold Shelters', fr: '211 • Abris & Entraide', de: '211 • Wärmeräume', nl: '211 • Koudeopvang', it: '211 • Rifugi Freddo' },
+        primary: false,
+      },
     ],
   },
 
@@ -64,9 +85,9 @@ export const COUNTRIES = {
       ],
     },
     numbers: [
-      { number: '911', icon: '🚨', label: { en: '911 • Emergency', fr: '911 • Urgences' }, primary: true },
-      { number: '211', icon: '🏠', label: { en: '211 • Warming Centers', fr: '211 • Abris Grand Froid' }, primary: false },
-      { number: '988', icon: '💬', label: { en: '988 • Crisis Lifeline', fr: '988 • Ligne d’aide' }, primary: false },
+      { number: '911', icon: '🚨', label: { en: '911 • Emergency', fr: '911 • Urgences', de: '911 • Notruf', nl: '911 • Noodnummer', it: '911 • Emergenza' }, primary: true },
+      { number: '211', icon: '🏠', label: { en: '211 • Warming Centers', fr: '211 • Abris Grand Froid', de: '211 • Wärmezentren', nl: '211 • Warmtecentra', it: '211 • Centri Riscaldati' }, primary: false },
+      { number: '988', icon: '💬', label: { en: '988 • Crisis Lifeline', fr: '988 • Ligne d’aide', de: '988 • Krisenhotline', nl: '988 • Hulplijn', it: '988 • Linea di supporto' }, primary: false },
     ],
   },
 
@@ -93,12 +114,12 @@ export const COUNTRIES = {
       ],
     },
     numbers: [
-      { number: '112', icon: '📞', label: { en: '112 • EU Emergency', fr: '112 • Urgences Europe' }, primary: true },
-      { number: '15', icon: '🚑', label: { en: '15 • SAMU Medical', fr: '15 • SAMU' }, primary: true },
-      { number: '18', icon: '🚒', label: { en: '18 • Fire Dept', fr: '18 • Pompiers' }, primary: true },
-      { number: '17', icon: '🚓', label: { en: '17 • Police', fr: '17 • Police' }, primary: false },
-      { number: '115', icon: '🏠', label: { en: '115 • Cold Shelter', fr: '115 • Samu Social' }, primary: false },
-      { number: '114', icon: '💬', label: { en: '114 • Emergency SMS', fr: '114 • SMS Urgence' }, sms: true, primary: false },
+      { number: '112', icon: '📞', label: { en: '112 • EU Emergency', fr: '112 • Urgences Europe', de: '112 • EU-Notruf', nl: '112 • Europees Noodnummer', it: '112 • Emergenza UE' }, primary: true },
+      { number: '15', icon: '🚑', label: { en: '15 • SAMU Medical', fr: '15 • SAMU', de: '15 • Medizinischer Notdienst', nl: '15 • Medische hulp (SAMU)', it: '15 • Emergenza Medica' }, primary: true },
+      { number: '18', icon: '🚒', label: { en: '18 • Fire Dept', fr: '18 • Pompiers', de: '18 • Feuerwehr', nl: '18 • Brandweer', it: '18 • Vigili del Fuoco' }, primary: true },
+      { number: '17', icon: '🚓', label: { en: '17 • Police', fr: '17 • Police', de: '17 • Polizei', nl: '17 • Politie', it: '17 • Polizia' }, primary: false },
+      { number: '115', icon: '🏠', label: { en: '115 • Cold Shelter', fr: '115 • Samu Social', de: '115 • Kältehilfe', nl: '115 • Daklozen- & koudehulp', it: '115 • Accoglienza Freddo' }, primary: false },
+      { number: '114', icon: '💬', label: { en: '114 • Emergency SMS', fr: '114 • SMS Urgence', de: '114 • Notfall-SMS', nl: '114 • Nood-SMS', it: '114 • SMS Emergenza' }, sms: true, primary: false },
     ],
   },
 
@@ -125,9 +146,9 @@ export const COUNTRIES = {
       ],
     },
     numbers: [
-      { number: '112', icon: '🚨', label: { en: '112 • Medical / Fire', fr: '112 • Aide médicale / Pompiers', nl: '112 • Medisch / Brandweer' }, primary: true },
-      { number: '101', icon: '🚓', label: { en: '101 • Police', fr: '101 • Police', nl: '101 • Politie' }, primary: true },
-      { number: '1733', icon: '🩺', label: { en: '1733 • On-call Doctor', fr: '1733 • Médecin de garde', nl: '1733 • Huisarts van wacht' }, primary: false },
+      { number: '112', icon: '🚨', label: { en: '112 • Medical / Fire', fr: '112 • Aide médicale / Pompiers', de: '112 • Notarzt / Feuerwehr', nl: '112 • Medisch / Brandweer', it: '112 • Emergenza / Pompieri' }, primary: true },
+      { number: '101', icon: '🚓', label: { en: '101 • Police', fr: '101 • Police', de: '101 • Polizei', nl: '101 • Politie', it: '101 • Polizia' }, primary: true },
+      { number: '1733', icon: '🩺', label: { en: '1733 • On-call Doctor', fr: '1733 • Médecin de garde', de: '1733 • Ärztlicher Bereitschaftsdienst', nl: '1733 • Huisarts van wacht', it: '1733 • Guardia Medica' }, primary: false },
     ],
   },
 
@@ -185,9 +206,9 @@ export const COUNTRIES = {
       ],
     },
     numbers: [
-      { number: '999', icon: '🚨', label: { en: '999 • Emergency', fr: '999 • Urgences' }, primary: true },
-      { number: '112', icon: '📞', label: { en: '112 • EU Emergency', fr: '112 • Urgences Europe' }, primary: true },
-      { number: '111', icon: '🩺', label: { en: '111 • NHS Medical', fr: '111 • Santé NHS' }, primary: false },
+      { number: '999', icon: '🚨', label: { en: '999 • Emergency', fr: '999 • Urgences', de: '999 • Notruf', nl: '999 • Noodnummer', it: '999 • Emergenza' }, primary: true },
+      { number: '112', icon: '📞', label: { en: '112 • EU Emergency', fr: '112 • Urgences Europe', de: '112 • EU-Notruf', nl: '112 • Europees Noodnummer', it: '112 • Emergenza UE' }, primary: true },
+      { number: '111', icon: '🩺', label: { en: '111 • NHS Medical', fr: '111 • Santé NHS', de: '111 • NHS-Gesundheitsdienst', nl: '111 • NHS Medische lijn', it: '111 • Servizio Medico NHS' }, primary: false },
     ],
   },
 
@@ -214,8 +235,8 @@ export const COUNTRIES = {
       ],
     },
     numbers: [
-      { number: '112', icon: '📞', label: { en: '112 • International GSM', fr: '112 • Urgence internationale' }, primary: true },
-      { number: '911', icon: '🚨', label: { en: '911 • North America', fr: '911 • Amérique du Nord' }, primary: true },
+      { number: '112', icon: '📞', label: { en: '112 • International GSM', fr: '112 • Urgence internationale', de: '112 • Internationaler Notruf', nl: '112 • Internationaal noodnummer', it: '112 • Emergenza internazionale' }, primary: true },
+      { number: '911', icon: '🚨', label: { en: '911 • North America', fr: '911 • Amérique du Nord', de: '911 • Nordamerika', nl: '911 • Noord-Amerika', it: '911 • Nord America' }, primary: true },
     ],
   },
 };

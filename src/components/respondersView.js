@@ -71,7 +71,7 @@ export function renderRespondersView(container) {
       <section class="card stack-md" style="max-width:520px;margin:0 auto;">
         <h2 style="margin:0;font-size:1.18rem;">${escapeHtml(t('responderLockedTitle'))}</h2>
         <p class="muted" style="margin:0;font-size:0.9rem;">${escapeHtml(t('responderLockedDesc'))}</p>
-        <form id="responder-unlock-form" class="stack-sm">
+        <form id="responder-unlock-form" class="stack-sm" novalidate>
           <div class="form-group" style="margin:0;">
             <label for="responder-pin-input">${escapeHtml(t('responderPinLabel'))}</label>
             <div class="pin-input-wrap">
@@ -192,7 +192,7 @@ export function renderRespondersView(container) {
               <option value="statusInIntervention" ${u.statusKey === 'statusInIntervention' ? 'selected' : ''}>${escapeHtml(t('statusInIntervention'))}</option>
               <option value="statusDeployed" ${u.statusKey === 'statusDeployed' ? 'selected' : ''}>${escapeHtml(t('statusDeployed'))}</option>
             </select>
-            <button class="btn btn--ghost btn--sm" data-remove-unit="${escapeHtml(u.id)}" type="button" aria-label="Remove">🗑️</button>
+            <button class="btn btn--ghost btn--sm" data-remove-unit="${escapeHtml(u.id)}" type="button" aria-label="${escapeHtml(t('removeLabel'))}">🗑️</button>
           </div>
         </div>
         <div class="muted" style="font-size:0.82rem;margin-top:4px;">${escapeHtml(loc(u.type))} • ${escapeHtml(loc(u.zone))}</div>
@@ -221,7 +221,7 @@ export function renderRespondersView(container) {
       <section class="card stack-sm">
         <h2 style="margin:0;font-size:1.08rem;">${escapeHtml(t('broadcastTitle'))}</h2>
         <p class="muted" style="margin:0;font-size:0.84rem;">${escapeHtml(t('broadcastDesc'))}</p>
-        <form id="broadcast-form" class="stack-sm">
+        <form id="broadcast-form" class="stack-sm" novalidate>
           <input id="broadcast-input" class="form-control" type="text" value="${escapeHtml(currentBanner)}" placeholder="${escapeHtml(t('broadcastPlaceholder'))}" required />
           <div class="row-between">
             <span class="muted" style="font-size:0.8rem;">${escapeHtml(t('broadcastState'))} ${escapeHtml(state.bannerVisible ? t('broadcastVisible') : t('broadcastHidden'))}</span>
@@ -240,7 +240,7 @@ export function renderRespondersView(container) {
       <section class="stack-sm">
         <h2 style="margin:0;font-size:1.08rem;">${escapeHtml(t('fleetTitle'))}</h2>
         <div class="grid-2">${unitsHtml}</div>
-        <form id="add-unit-form" class="card stack-sm" style="padding:12px;">
+        <form id="add-unit-form" class="card stack-sm" style="padding:12px;" novalidate>
           <div class="grid-2">
             <input id="unit-name-input" class="form-control" type="text" placeholder="${escapeHtml(t('unitNamePlaceholder'))}" required />
             <input id="unit-role-input" class="form-control" type="text" placeholder="${escapeHtml(t('unitRolePlaceholder'))}" required />
@@ -350,7 +350,7 @@ export function renderRespondersView(container) {
                   ...m,
                   assignedUnit: unit,
                   status: unit && m.status === 'open' ? 'in_progress' : m.status,
-                  updatedAt: { en: 'Just now', fr: "À l'instant" },
+                  updatedAt: { en: 'Just now', fr: "À l'instant", de: 'Gerade eben', nl: 'Zojuist', it: 'Adesso' },
                 }
               : m
           ),
@@ -372,7 +372,7 @@ export function renderRespondersView(container) {
                   ...m,
                   verifiedByResponder: true,
                   status: m.status === 'flagged' ? 'open' : m.status,
-                  updatedAt: { en: 'Just now', fr: "À l'instant" },
+                  updatedAt: { en: 'Just now', fr: "À l'instant", de: 'Gerade eben', nl: 'Zojuist', it: 'Adesso' },
                 }
               : m
           ),
@@ -400,7 +400,7 @@ export function renderRespondersView(container) {
         { type: 'resolve_marker', markerId: id },
         (prev) => ({
           markers: prev.markers.map((m) =>
-            m.id === id ? { ...m, status: 'resolved', updatedAt: { en: 'Resolved', fr: 'Résolu' } } : m
+            m.id === id ? { ...m, status: 'resolved', updatedAt: { en: 'Resolved', fr: 'Résolu', de: 'Gelöst', nl: 'Opgelost', it: 'Risolto' } } : m
           ),
         }),
         t('toastResolved')
@@ -415,7 +415,7 @@ export function renderRespondersView(container) {
         { type: 'reopen_marker', markerId: id },
         (prev) => ({
           markers: prev.markers.map((m) =>
-            m.id === id ? { ...m, status: 'open', updatedAt: { en: 'Reopened', fr: 'Rouvert' } } : m
+            m.id === id ? { ...m, status: 'open', updatedAt: { en: 'Reopened', fr: 'Rouvert', de: 'Wieder geöffnet', nl: 'Heropend', it: 'Riaperto' } } : m
           ),
         }),
         t('toastReopened')

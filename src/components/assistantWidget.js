@@ -1,29 +1,39 @@
 import { ASSISTANT_FAQ, DEFAULT_CLOUDFLARE_WORKER_URL, askAssistant } from '../assistantKnowledge.js';
-import { COUNTRIES } from '../countries.js';
+import { COUNTRIES, LANGUAGES } from '../countries.js';
 import { getState, loc, setState, t } from '../store.js';
 import { speakText, stopSpeaking } from '../speech.js';
 import { escapeHtml, showToast } from '../ui.js';
 
 let isOpen = false;
 let isSending = false;
-let chatMessages = [];
+let chatMessages = [{ id: 'msg-greeting', kind: 'greeting', role: 'bot', text: '' }];
 
-function ensureGreeting(lang) {
-  if (chatMessages.length > 0) return;
-  const isFr = String(lang || 'fr').startsWith('fr');
-  chatMessages.push({
-    id: 'msg-greeting',
-    role: 'bot',
-    text: isFr
-      ? 'Bonjour ! Je suis l’assistant NordSecours. Posez-moi une question sur le fonctionnement de la plateforme ou choisissez une question rapide ci-dessous.'
-      : 'Hello! I am the NordSecours assistant. Ask me how any feature works or tap a quick question below.',
-  });
+function resolveBaseLang(lang) {
+  const base = String(lang || 'en').split('-')[0].toLowerCase();
+  return ['fr', 'en', 'de', 'nl', 'it'].includes(base) ? base : 'en';
+}
+
+function getMessageText(msg, baseLang) {
+  if (msg.kind === 'greeting') {
+    return t('assistantGreeting');
+  }
+  if (msg.faqId) {
+    const item = ASSISTANT_FAQ.find((f) => f.id === msg.faqId);
+    if (item) {
+      return msg.role === 'user'
+        ? item.question[baseLang] || item.question.en
+        : item.answer[baseLang] || item.answer.en;
+    }
+  }
+  return msg.text || '';
 }
 
 function speakBotReplyIfEnabled(msg) {
   const s = getState();
-  if (!s.assistantVoiceMode || !msg?.text) return;
-  speakText(msg.text, {
+  if (!s.assistantVoiceMode || !msg) return;
+  const text = getMessageText(msg, resolveBaseLang(s.lang));
+  if (!text) return;
+  speakText(text, {
     id: msg.id,
     lang: s.lang,
     onUnavailable: () => showToast(t('toastSpeechUnsupported')),
@@ -35,8 +45,7 @@ export function renderAssistantWidget() {
   if (!root) return;
 
   const state = getState();
-  const baseLang = String(state.lang || 'fr').startsWith('fr') ? 'fr' : 'en';
-  ensureGreeting(state.lang);
+  const baseLang = resolveBaseLang(state.lang);
 
   const quickChipsHtml = ASSISTANT_FAQ.map(
     (item) => `
@@ -47,20 +56,21 @@ export function renderAssistantWidget() {
   ).join('');
 
   const messagesHtml = chatMessages
-    .map(
-      (msg) => `
-      <div class="assistant-msg assistant-msg--${msg.role}">
-        <div class="assistant-msg__bubble">
-          <span>${escapeHtml(msg.text)}</span>
-          ${
-            msg.role === 'bot'
-              ? `<button class="assistant-msg__speak" type="button" data-speak-id="${escapeHtml(msg.id)}" data-speak-text="${escapeHtml(msg.text)}" data-label-play="${escapeHtml(t('listenBtn'))}" data-label-stop="${escapeHtml(t('stopListenBtn'))}" data-speak-compact="1" title="${escapeHtml(t('listenBtn'))}" aria-label="${escapeHtml(t('listenBtn'))}">🔊</button>`
-              : ''
-          }
+    .map((msg) => {
+      const displayText = getMessageText(msg, baseLang);
+      return `
+        <div class="assistant-msg assistant-msg--${msg.role}">
+          <div class="assistant-msg__bubble">
+            <span>${escapeHtml(displayText)}</span>
+            ${
+              msg.role === 'bot'
+                ? `<button class="assistant-msg__speak" type="button" data-speak-id="${escapeHtml(msg.id)}" data-speak-text="${escapeHtml(displayText)}" data-label-play="${escapeHtml(t('listenBtn'))}" data-label-stop="${escapeHtml(t('stopListenBtn'))}" data-speak-compact="1" title="${escapeHtml(t('listenBtn'))}" aria-label="${escapeHtml(t('listenBtn'))}">🔊</button>`
+                : ''
+            }
+          </div>
         </div>
-      </div>
-    `
-    )
+      `;
+    })
     .join('');
 
   const isCloudflareActive = Boolean(
@@ -86,7 +96,7 @@ export function renderAssistantWidget() {
             <button id="assistant-voice-toggle" class="btn btn--sm ${state.assistantVoiceMode ? 'btn--primary' : 'btn--ghost'}" type="button" title="${escapeHtml(state.assistantVoiceMode ? t('assistantVoiceOn') : t('assistantVoiceOff'))}">
               ${state.assistantVoiceMode ? '🔊' : '🔇'}
             </button>
-            <button id="assistant-close" class="btn btn--ghost btn--sm" type="button" aria-label="Close">✕</button>
+            <button id="assistant-close" class="btn btn--ghost btn--sm" type="button" aria-label="${escapeHtml(t('closeLabel'))}">✕</button>
           </div>
         </header>
 
@@ -96,7 +106,7 @@ export function renderAssistantWidget() {
           ${messagesHtml}
         </div>
 
-        <form id="assistant-form" class="assistant-form">
+        <form id="assistant-form" class="assistant-form" novalidate>
           <input id="assistant-input" class="form-control" type="text" placeholder="${escapeHtml(t('assistantInputPlaceholder'))}" required ${isSending ? 'disabled' : ''} />
           <button class="btn btn--primary btn--sm nowrap" type="submit" ${isSending ? 'disabled' : ''}>${escapeHtml(t('assistantSendBtn'))}</button>
         </form>
@@ -136,24 +146,15 @@ export function renderAssistantWidget() {
     showToast(next ? t('assistantVoiceOn') : t('assistantVoiceOff'));
   });
 
-  const pushReply = (questionText, answerText) => {
-    const now = Date.now();
-    chatMessages.push({ id: `u-${now}`, role: 'user', text: questionText });
-    const botMsg = { id: `b-${now + 1}`, role: 'bot', text: answerText };
-    chatMessages.push(botMsg);
-    renderAssistantWidget();
-    speakBotReplyIfEnabled(botMsg);
-  };
-
   root.querySelectorAll('[data-faq-id]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const id = btn.getAttribute('data-faq-id');
-      const item = ASSISTANT_FAQ.find((f) => f.id === id);
-      if (!item) return;
-      pushReply(
-        item.question[baseLang] || item.question.en,
-        item.answer[baseLang] || item.answer.en
-      );
+      const faqId = btn.getAttribute('data-faq-id');
+      const now = Date.now();
+      chatMessages.push({ id: `u-${now}`, role: 'user', faqId });
+      const botMsg = { id: `b-${now + 1}`, role: 'bot', faqId };
+      chatMessages.push(botMsg);
+      renderAssistantWidget();
+      speakBotReplyIfEnabled(botMsg);
     });
   });
 
@@ -167,6 +168,7 @@ export function renderAssistantWidget() {
 
     const s = getState();
     const country = COUNTRIES[s.countryCode] || COUNTRIES.INTL;
+    const langObj = LANGUAGES[s.lang] || LANGUAGES['en-CA'];
     const hasEndpoint = Boolean(String(DEFAULT_CLOUDFLARE_WORKER_URL || '').trim());
 
     if (hasEndpoint) {
@@ -176,6 +178,7 @@ export function renderAssistantWidget() {
       const reply = await askAssistant({
         question: clean,
         lang: s.lang,
+        langName: `${langObj.nativeName} (${langObj.label})`,
         context: {
           activeTab: s.activeTab,
           country: loc(country.name),
@@ -190,7 +193,12 @@ export function renderAssistantWidget() {
       speakBotReplyIfEnabled(botMsg);
     } else {
       const reply = await askAssistant({ question: clean, lang: s.lang });
-      pushReply(clean, reply.answer);
+      const now = Date.now();
+      chatMessages.push({ id: `u-${now}`, role: 'user', text: clean });
+      const botMsg = { id: `b-${now + 1}`, role: 'bot', text: reply.answer };
+      chatMessages.push(botMsg);
+      renderAssistantWidget();
+      speakBotReplyIfEnabled(botMsg);
     }
   });
 }

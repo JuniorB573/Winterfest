@@ -170,7 +170,7 @@ export function renderPrepView(container) {
           </div>
           <div class="filter-chips">${checklistTabsHtml}</div>
           <div class="stack-sm">${itemsHtml}</div>
-          <form id="add-cl-form" class="row-between" style="margin-top:4px;">
+          <form id="add-cl-form" class="row-between" style="margin-top:4px;" novalidate>
             <input id="new-cl-input" class="form-control" type="text" placeholder="${escapeHtml(t('prepAddPlaceholder'))}" required />
             <button class="btn btn--primary" type="submit">${escapeHtml(t('prepAddBtn'))}</button>
           </form>

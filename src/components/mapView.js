@@ -152,7 +152,7 @@ function openReportModal(coords = { x: 500, y: 320, lat: null, lng: null }) {
   openModal({
     title: t('reportModalTitle'),
     bodyHtml: `
-      <form id="report-form">
+      <form id="report-form" novalidate>
         <div class="form-group">
           <label for="rep-type">${escapeHtml(t('repTypeLabel'))}</label>
           <select id="rep-type" class="form-control" required>
@@ -245,12 +245,12 @@ function openReportModal(coords = { x: 500, y: 320, lat: null, lng: null }) {
           capacityUsed: capUsed,
           amenities:
             type === 'shelter'
-              ? [{ en: 'Heating', fr: 'Chauffage' }]
+              ? [{ en: 'Heating', fr: 'Chauffage', de: 'Heizung', nl: 'Verwarming', it: 'Riscaldamento' }]
               : undefined,
           confirmations: 1,
           flags: 0,
           verifiedByResponder: false,
-          updatedAt: { en: 'Just now', fr: "À l'instant" },
+          updatedAt: { en: 'Just now', fr: "À l'instant", de: 'Gerade eben', nl: 'Zojuist', it: 'Adesso' },
           assignedUnit: null,
         };
 
@@ -550,10 +550,10 @@ export function renderMapView(container) {
       isSearchBandOpen
         ? `
       <div class="map-search card" id="map-search-box">
-        <form id="map-search-form" class="map-search__form" autocomplete="off">
+        <form id="map-search-form" class="map-search__form" autocomplete="off" novalidate>
           <input id="map-search-input" class="form-control" type="search" placeholder="${escapeHtml(t('mapSearchPlaceholder'))}" aria-label="${escapeHtml(t('mapSearchPlaceholder'))}" />
           <button class="btn btn--primary btn--sm nowrap" type="submit">🔍 ${escapeHtml(t('mapSearchBtn'))}</button>
-          <button id="btn-close-search-band" class="btn btn--ghost btn--sm" type="button" aria-label="Close" title="Close">✕</button>
+          <button id="btn-close-search-band" class="btn btn--ghost btn--sm" type="button" aria-label="${escapeHtml(t('closeLabel'))}" title="${escapeHtml(t('closeLabel'))}">✕</button>
         </form>
         <div id="map-search-dropdown" class="map-search__dropdown" style="display:none;"></div>
       </div>
@@ -582,7 +582,7 @@ export function renderMapView(container) {
               isLocationPillVisible
                 ? `<span class="badge badge--info" style="background:var(--bg-elevated);border:1px solid var(--border);padding:6px 10px;gap:6px;">
                      <span id="map-location-label">${escapeHtml(pillLabelText)}</span>
-                     <button id="btn-dismiss-location-pill" type="button" aria-label="Close" title="Close" style="border:none;background:transparent;color:inherit;cursor:pointer;font-weight:800;padding:0 2px;line-height:1;">✕</button>
+                     <button id="btn-dismiss-location-pill" type="button" aria-label="${escapeHtml(t('closeLabel'))}" title="${escapeHtml(t('closeLabel'))}" style="border:none;background:transparent;color:inherit;cursor:pointer;font-weight:800;padding:0 2px;line-height:1;">✕</button>
                    </span>`
                 : ''
             }
@@ -596,9 +596,9 @@ export function renderMapView(container) {
             }
           </div>
           <div class="map-toolbar__group">
-            <button id="btn-zoom-in" class="btn btn--ghost btn--sm" style="background:var(--bg-elevated)" type="button" title="Zoom +">➕</button>
-            <button id="btn-zoom-out" class="btn btn--ghost btn--sm" style="background:var(--bg-elevated)" type="button" title="Zoom -">➖</button>
-            <button id="btn-zoom-reset" class="btn btn--ghost btn--sm" style="background:var(--bg-elevated)" type="button" title="Reset">🎯</button>
+            <button id="btn-zoom-in" class="btn btn--ghost btn--sm" style="background:var(--bg-elevated)" type="button" title="${escapeHtml(t('zoomInLabel'))}" aria-label="${escapeHtml(t('zoomInLabel'))}">➕</button>
+            <button id="btn-zoom-out" class="btn btn--ghost btn--sm" style="background:var(--bg-elevated)" type="button" title="${escapeHtml(t('zoomOutLabel'))}" aria-label="${escapeHtml(t('zoomOutLabel'))}">➖</button>
+            <button id="btn-zoom-reset" class="btn btn--ghost btn--sm" style="background:var(--bg-elevated)" type="button" title="${escapeHtml(t('zoomResetLabel'))}" aria-label="${escapeHtml(t('zoomResetLabel'))}">🎯</button>
           </div>
         </div>
 
@@ -648,7 +648,7 @@ export function renderMapView(container) {
                   playLabel: t('listenBtn'),
                   stopLabel: t('stopListenBtn'),
                 })}
-                <button id="btn-close-inspector" class="btn btn--ghost btn--sm" type="button" aria-label="Close">✕</button>
+                <button id="btn-close-inspector" class="btn btn--ghost btn--sm" type="button" aria-label="${escapeHtml(t('closeLabel'))}">✕</button>
               </div>
             </div>
             <p style="font-size:0.88rem;margin:10px 0;">${escapeHtml(loc(selected.description))}</p>
@@ -737,7 +737,7 @@ export function renderMapView(container) {
     latestPlaceResults = remotePlaces;
 
     if (!pinMatches.length && !remotePlaces.length) {
-      searchDropdown.innerHTML = `<div class="row-between muted" style="padding:8px 12px;font-size:0.84rem;"><span>${escapeHtml(t('mapSearchEmpty'))}</span><button type="button" class="btn btn--ghost btn--sm" data-close-dropdown="1" style="padding:1px 6px;" aria-label="Close">✕</button></div>`;
+      searchDropdown.innerHTML = `<div class="row-between muted" style="padding:8px 12px;font-size:0.84rem;"><span>${escapeHtml(t('mapSearchEmpty'))}</span><button type="button" class="btn btn--ghost btn--sm" data-close-dropdown="1" style="padding:1px 6px;" aria-label="${escapeHtml(t('closeLabel'))}">✕</button></div>`;
       searchDropdown.style.display = 'block';
       searchDropdown.querySelector('[data-close-dropdown]')?.addEventListener('click', () => {
         searchDropdown.style.display = 'none';
@@ -747,7 +747,7 @@ export function renderMapView(container) {
 
     let html = '';
     if (pinMatches.length) {
-      html += `<div class="map-search__group row-between"><span>${escapeHtml(t('mapSearchGroupPins'))}</span><button type="button" class="btn btn--ghost btn--sm" data-close-dropdown="1" style="padding:1px 6px;" aria-label="Close">✕</button></div>`;
+      html += `<div class="map-search__group row-between"><span>${escapeHtml(t('mapSearchGroupPins'))}</span><button type="button" class="btn btn--ghost btn--sm" data-close-dropdown="1" style="padding:1px 6px;" aria-label="${escapeHtml(t('closeLabel'))}">✕</button></div>`;
       html += pinMatches
         .map((m) => {
           const meta = MARKER_TYPES[m.type] || MARKER_TYPES.ice;
@@ -762,7 +762,7 @@ export function renderMapView(container) {
     }
 
     if (remotePlaces.length) {
-      html += `<div class="map-search__group row-between"><span>${escapeHtml(t('mapSearchGroupPlaces'))}</span>${!pinMatches.length ? '<button type="button" class="btn btn--ghost btn--sm" data-close-dropdown="1" style="padding:1px 6px;" aria-label="Close">✕</button>' : ''}</div>`;
+      html += `<div class="map-search__group row-between"><span>${escapeHtml(t('mapSearchGroupPlaces'))}</span>${!pinMatches.length ? `<button type="button" class="btn btn--ghost btn--sm" data-close-dropdown="1" style="padding:1px 6px;" aria-label="${escapeHtml(t('closeLabel'))}">✕</button>` : ''}</div>`;
       html += remotePlaces
         .map(
           (p, idx) => `

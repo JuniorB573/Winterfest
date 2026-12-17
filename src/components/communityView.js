@@ -8,7 +8,7 @@ function openNewAidModal() {
   openModal({
     title: t('aidModalTitle'),
     bodyHtml: `
-      <form id="aid-form">
+      <form id="aid-form" novalidate>
         <div class="grid-2">
           <div class="form-group">
             <label for="aid-kind">${escapeHtml(t('aidTypeLabel'))}</label>
@@ -61,7 +61,7 @@ function openNewAidModal() {
           details: root.querySelector('#aid-details').value.trim(),
           status: 'open',
           helper: null,
-          time: { en: 'Just now', fr: "À l'instant" },
+          time: { en: 'Just now', fr: "À l'instant", de: 'Gerade eben', nl: 'Zojuist', it: 'Adesso' },
         };
         addMutualAidPost(post);
         close();
@@ -75,7 +75,7 @@ function openVolunteerModal(post) {
   openModal({
     title: t('volModalTitle'),
     bodyHtml: `
-      <form id="volunteer-form" class="stack-md">
+      <form id="volunteer-form" class="stack-md" novalidate>
         <div class="card" style="background:var(--bg);">
           <strong>${escapeHtml(loc(post.title))}</strong>
           <div class="muted" style="font-size:0.84rem;margin-top:3px;">${escapeHtml(loc(post.zone))} • ${escapeHtml(t('aidBy'))} ${escapeHtml(post.author)}</div>

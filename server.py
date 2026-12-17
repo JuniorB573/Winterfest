@@ -113,7 +113,7 @@ def apply_citizen_action(state, body):
             "votedClients": [client_id],
             "flaggedClients": [],
             "verifiedByResponder": False,
-            "updatedAt": {"en": "Just now", "fr": "À l'instant"},
+            "updatedAt": {"en": "Just now", "fr": "À l'instant", "de": "Gerade eben", "nl": "Zojuist", "it": "Adesso"},
             "assignedUnit": None,
         }
         if not sanitized["title"]:
@@ -167,7 +167,7 @@ def apply_citizen_action(state, body):
             "details": str(p.get("details") or "")[:600],
             "status": "open",
             "helper": None,
-            "time": {"en": "Just now", "fr": "À l'instant"},
+            "time": {"en": "Just now", "fr": "À l'instant", "de": "Gerade eben", "nl": "Zojuist", "it": "Adesso"},
         }
         state["mutualAid"] = [post, *state.get("mutualAid", [])][:300]
         return {"ok": True}

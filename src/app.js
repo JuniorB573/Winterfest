@@ -24,20 +24,22 @@ import { renderCommunityView } from './components/communityView.js';
 import { renderRespondersView } from './components/respondersView.js';
 import { openSosModal } from './components/sosModal.js';
 import { renderAssistantWidget } from './components/assistantWidget.js';
-import { initSpeechDelegation } from './speech.js';
-import { closeModal, escapeHtml, openModal, showToast } from './ui.js';
+import { initSpeechDelegation, stopSpeaking } from './speech.js';
+import { closeModal, escapeHtml, initLocalizedFormValidation, openModal, showToast } from './ui.js';
 
 const mainContent = document.getElementById('main-content');
 const alertBanner = document.getElementById('alert-banner');
 const alertBannerBadge = document.getElementById('alert-banner-badge');
 const alertBannerText = document.getElementById('alert-banner-text');
 const alertBannerListen = document.getElementById('alert-banner-listen');
+const alertBannerClose = document.getElementById('alert-banner-close');
 const brandSubtitle = document.getElementById('brand-subtitle');
 const weatherPill = document.getElementById('btn-weather-pill');
 const themeBtn = document.getElementById('btn-theme-toggle');
 const countryBtn = document.getElementById('btn-country-picker');
 const langBtn = document.getElementById('btn-lang-toggle');
 const sosBtn = document.getElementById('btn-sos');
+let lastRenderedLang = null;
 
 export function openCountryModal() {
   const state = getState();
@@ -70,7 +72,7 @@ export function openCountryModal() {
     bodyHtml: `
       <div class="stack-md">
         <p class="muted" style="margin:0;font-size:0.9rem;">${escapeHtml(t('countryModalDesc'))}</p>
-        <form id="city-search-form" class="row-between">
+        <form id="city-search-form" class="row-between" novalidate>
           <input id="city-search-input" class="form-control" type="text" placeholder="${escapeHtml(t('countrySearchPlaceholder'))}" />
           <button class="btn btn--primary btn--sm nowrap" type="submit">${escapeHtml(t('countrySearchBtn'))}</button>
         </form>
@@ -218,6 +220,11 @@ function render() {
   const country = COUNTRIES[state.countryCode] || COUNTRIES.CA;
   const activeLang = LANGUAGES[state.lang] || LANGUAGES['en-CA'];
 
+  if (lastRenderedLang && lastRenderedLang !== state.lang) {
+    stopSpeaking();
+  }
+  lastRenderedLang = state.lang;
+
   document.documentElement.lang = state.lang;
   document.title = t('pageTitle');
 
@@ -234,10 +241,15 @@ function render() {
     const labelCode = state.customLocation?.city
       ? `${state.customLocation.city} (${state.customLocation.isoCode || country.code})`
       : country.code;
+    countryBtn.title = t('countryBtnTooltip');
     countryBtn.innerHTML = `🌍 ${escapeHtml(t('countryBtnPrefix'))}: <strong class="mono">${escapeHtml(labelCode)}</strong>`;
   }
   if (langBtn) {
+    langBtn.title = t('languageBtnTooltip');
     langBtn.innerHTML = `🗣️ ${escapeHtml(t('languageBtnPrefix'))}: <strong class="mono">${escapeHtml(activeLang.code)}</strong>`;
+  }
+  if (alertBannerClose) {
+    alertBannerClose.setAttribute('aria-label', t('dismissAlertAria'));
   }
 
   // Header texts
@@ -318,6 +330,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeModal();
 });
 
+initLocalizedFormValidation();
 initSpeechDelegation({
   getLang: () => getState().lang,
   onUnavailable: () => showToast(t('toastSpeechUnsupported')),

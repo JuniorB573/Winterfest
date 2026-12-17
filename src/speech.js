@@ -2,6 +2,28 @@ import { escapeHtml } from './ui.js';
 
 let activeSpeechId = null;
 const speechListeners = new Set();
+let cachedVoices = [];
+
+const LOCALE_SPEECH_FALLBACKS = {
+  'en-CA': ['en-CA', 'en-US', 'en-GB', 'en'],
+  'en-US': ['en-US', 'en-CA', 'en-GB', 'en'],
+  'en-GB': ['en-GB', 'en-US', 'en-CA', 'en'],
+  'fr-FR': ['fr-FR', 'fr-CA', 'fr-BE', 'fr-CH', 'fr'],
+  'fr-CA': ['fr-CA', 'fr-FR', 'fr'],
+  'fr-BE': ['fr-BE', 'fr-FR', 'fr'],
+  'fr-CH': ['fr-CH', 'fr-FR', 'fr'],
+  'de-CH': ['de-CH', 'de-DE', 'de-AT', 'de'],
+  'nl-BE': ['nl-BE', 'nl-NL', 'nl'],
+  'it-CH': ['it-CH', 'it-IT', 'it'],
+};
+
+const DEFAULT_TTS_LANG = {
+  en: 'en-US',
+  fr: 'fr-FR',
+  de: 'de-DE',
+  nl: 'nl-NL',
+  it: 'it-IT',
+};
 
 export function isSpeechSupported() {
   return (
@@ -9,6 +31,30 @@ export function isSpeechSupported() {
     'speechSynthesis' in window &&
     typeof window.SpeechSynthesisUtterance !== 'undefined'
   );
+}
+
+function refreshVoices() {
+  if (!isSpeechSupported()) return [];
+  const list = window.speechSynthesis.getVoices?.() || [];
+  if (list.length) cachedVoices = list;
+  return cachedVoices;
+}
+
+function pickVoiceForLang(lang) {
+  const voices = refreshVoices();
+  const target = String(lang || 'en-US');
+  const base = target.split('-')[0].toLowerCase();
+  const candidates = LOCALE_SPEECH_FALLBACKS[target] || [target, DEFAULT_TTS_LANG[base] || base, base];
+
+  for (const code of candidates) {
+    const lower = code.toLowerCase();
+    const exact = voices.find((v) => v.lang.toLowerCase() === lower);
+    if (exact) return { voice: exact, langTag: exact.lang };
+  }
+  const byBase = voices.find((v) => v.lang.toLowerCase().startsWith(base));
+  if (byBase) return { voice: byBase, langTag: byBase.lang };
+
+  return { voice: null, langTag: candidates[0] || DEFAULT_TTS_LANG[base] || target };
 }
 
 export function getActiveSpeechId() {
@@ -37,6 +83,7 @@ function notifySpeechState() {
       } else {
         btn.textContent = isPlaying ? `⏹️ ${stopLabel}` : `🔊 ${playLabel}`;
       }
+      btn.setAttribute('aria-label', isPlaying ? stopLabel : playLabel);
       btn.setAttribute('aria-pressed', isPlaying ? 'true' : 'false');
     });
   }
@@ -58,7 +105,7 @@ export function stopSpeaking() {
   }
 }
 
-export function speakText(rawText, { id = null, lang = 'fr-FR', onUnavailable } = {}) {
+export function speakText(rawText, { id = null, lang = 'en-US', onUnavailable } = {}) {
   if (!isSpeechSupported()) {
     onUnavailable?.();
     return false;
@@ -74,17 +121,11 @@ export function speakText(rawText, { id = null, lang = 'fr-FR', onUnavailable } 
 
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
-  const targetLang = String(lang || 'fr-FR');
-  const baseLang = targetLang.split('-')[0].toLowerCase();
-  utterance.lang = targetLang;
+  const { voice, langTag } = pickVoiceForLang(lang);
+  utterance.lang = langTag;
   utterance.rate = 1;
-
-  const voices = window.speechSynthesis.getVoices?.() || [];
-  const matchedVoice =
-    voices.find((v) => v.lang.toLowerCase() === targetLang.toLowerCase()) ||
-    voices.find((v) => v.lang.toLowerCase().startsWith(baseLang));
-  if (matchedVoice) {
-    utterance.voice = matchedVoice;
+  if (voice) {
+    utterance.voice = voice;
   }
 
   const speechToken = id || `speech-${Date.now()}`;
@@ -124,6 +165,11 @@ export function listenButtonHtml({
 
 export function initSpeechDelegation({ getLang, onUnavailable }) {
   if (typeof document === 'undefined') return;
+  if (isSpeechSupported()) {
+    refreshVoices();
+    window.speechSynthesis.addEventListener?.('voiceschanged', refreshVoices);
+    window.speechSynthesis.onvoiceschanged = refreshVoices;
+  }
   document.addEventListener('click', (e) => {
     const btn = e.target.closest?.('[data-speak-id]');
     if (!btn) return;
